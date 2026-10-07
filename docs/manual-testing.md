@@ -25,7 +25,7 @@ Set-Location 'C:\Users\johan\Desktop\capstone agent\resurrect'
 .\.venv\Scripts\python.exe -m scripts.preflight
 ```
 
-Expected: the current suite passes 40 tests. Preflight may exit with code 2 because ADK/WinPE are not installed. Its `NOT_RUN` integration fields are intentional; passing tests cannot establish successful Windows repair.
+Expected: the current suite passes 45 tests. Preflight may exit with code 2 because ADK/WinPE are not installed. Its `NOT_RUN` integration fields are intentional; passing tests cannot establish successful Windows repair.
 
 Build the dashboard in the same host terminal:
 
@@ -192,7 +192,7 @@ Export the actual incident from the **host**; substitute its dashboard UUID and 
 .\.venv\Scripts\python.exe -m scripts.acceptance --controller https://MAC_IP:8443 --ca .\var\lab\pki\ca.pem --incident-id INCIDENT_UUID --case bcd --fault-proof SAVED_FAULT_PROOF_PATH --output .\var\acceptance\bcd-01
 ```
 
-If the controller requires mTLS, add `--client-cert` and `--client-key` for your authorized client identity. Enter the dashboard password locally. Expected: `Acceptance PASS` and persisted incident/artifact evidence. Inspect the export against the real qualification manifest; the exporter cannot prove observations you omitted or approve operations.
+If the controller requires mTLS, add `--client-cert` and `--client-key` for your authorized client identity. Enter the dashboard password locally. Expected: `Acceptance PASS`, `incident.json`, and hash-verified tool logs under `artifacts/`. Missing or corrupted logs prevent a pass. Inspect the export against the real qualification manifest; the exporter cannot prove observations you omitted or approve operations.
 
 Restore the qualified baseline **only on the dedicated VM**, boot it, and confirm fresh healthy telemetry before each repeat. Use new evidence directories `bcd-02` and `bcd-03`. Keep all failed attempts as well as successful ones.
 

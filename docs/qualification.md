@@ -37,6 +37,6 @@ For BCD and system-file scenarios, prove that the fixed lab injection causes a r
 
 For the update scenario, select an official package compatible with this exact image, establish its servicing/reversibility behavior, and qualify an actual interrupted or failed servicing recipe. Record package hash, affected builds, pending/CBS evidence, injected fault, and rollback/snapshot outcome. Add positively qualified post-update builds to the profile if required. Do not replace this gate with a generic boot fault labeled as an update failure.
 
-There is intentionally no fabricated update-failure recipe in this checkout: the OS image and package are not available yet. Offline rollback and snapshot execution are implemented, but the scenario remains unqualified until this experiment is performed.
+There is intentionally no fabricated update-failure recipe in this checkout. The official OS image is staged, but a compatible update package and actual servicing-failure recipe have not been qualified. Offline rollback and snapshot execution are implemented, but the scenario remains unqualified until this experiment is performed.
 
 After changes to media, Windows build, boot entries, disk identity, service account, or authentication, repeat the affected qualification gates. A `qualified` flag edited manually is not acceptance evidence.

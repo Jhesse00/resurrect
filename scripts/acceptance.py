@@ -5,15 +5,71 @@ import asyncio
 import getpass
 import hashlib
 import json
+import re
 import ssl
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 
+from shared.artifacts import MAX_SIZE
+
+
+async def export_artifacts(client, incident_id, events, output):
+    """Retain incident-bound logs using digests as filenames, never supplied paths."""
+    digests = set()
+    for event in events:
+        if event["kind"] == "artifacts_collected":
+            for artifact in event["payload"]["artifacts"]:
+                digest = artifact["sha256"]
+                if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ValueError("Invalid incident artifact digest")
+                digests.add(digest)
+    directory = output / "artifacts"
+    directory.mkdir()
+    results = []
+    for digest in sorted(digests):
+        target = directory / f"{digest}.log"
+        temporary = target.with_suffix(".partial")
+        try:
+            size = 0
+            hasher = hashlib.sha256()
+            async with client.stream(
+                "GET", f"/api/incidents/{incident_id}/artifacts/{digest}"
+            ) as response:
+                response.raise_for_status()
+                with temporary.open("wb") as destination:
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > MAX_SIZE:
+                            raise ValueError("Incident artifact exceeds size bound")
+                        hasher.update(chunk)
+                        destination.write(chunk)
+            if hasher.hexdigest() != digest:
+                raise ValueError("Incident artifact hash mismatch")
+            temporary.replace(target)
+            results.append({"sha256": digest, "bytes": size, "verified": True})
+        except (httpx.HTTPError, ValueError, OSError) as error:
+            temporary.unlink(missing_ok=True)
+            # Save a bounded reason rather than response bodies or credential-bearing URLs.
+            results.append({"sha256": digest, "verified": False, "error": type(error).__name__})
+    return results
+
 
 async def run(args):
+    origin = urlsplit(args.controller)
+    if (
+        origin.scheme != "https"
+        or not origin.hostname
+        or origin.username
+        or origin.password
+        or origin.query
+        or origin.fragment
+        or origin.path not in ("", "/")
+    ):
+        raise SystemExit("Controller must be an HTTPS origin without credentials or a path")
     if args.output.exists():
         raise SystemExit("Output exists; each run needs a separate evidence directory")
     context = ssl.create_default_context(cafile=args.ca)
@@ -82,6 +138,9 @@ async def run(args):
             and all(event["payload"]["status"] == "succeeded" for event in repairs)
         )
         args.output.mkdir(parents=True)
+        artifacts = await export_artifacts(client, args.incident_id, bundle["events"], args.output)
+        valid = valid and bool(artifacts) and all(item["verified"] for item in artifacts)
+        bundle["exported_artifacts"] = artifacts
         bundle["fault_proof"] = fault
         bundle["acceptance"] = {
             "passed": valid,
