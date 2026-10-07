@@ -39,3 +39,5 @@ The official Windows 11 x64 English ISO for build 26300.9457 was downloaded thro
 | mTLS across Mac, endpoint, recovery image, and browser | Local implementation checked; actual lab not yet run |
 
 No real recovery acceptance run or production-ready release is claimed. The next work is provisioning and qualification using setup.md, followed by the three-case acceptance run.
+
+The attempted ADK offline layout ended with a native downloader payload-fetch failure. No complete ADK/WinPE layout was obtained. An additional WinPE download command was rejected by automatic approval review (`blocked by policy`; no further reason returned). Installation and WinPE acceptance are still pending; see lab-preparation.md for the observed scope.

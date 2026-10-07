@@ -26,6 +26,8 @@ Scope: `WINDOWS_HOST_PACKAGING_ONLY`. Python: 3.12.10 x64. Actual WinPE executio
 
 The current shell is not elevated. Install the staged ADK executable as an administrator, choosing **Deployment Tools**, then install the staged WinPE add-on. Complete the vendor's installation flow and applicable servicing instructions. Installation is not silently assumed from a successful download.
 
+An official `/quiet /layout` download was also attempted without elevation. The ADK reached payload acquisition but failed while fetching `Toolkit Documentation-x86_en-us.msi`; its log reports `HttpSendRequest` failure and an unsuccessful terminal result. The process exited, and the partial `adk-layout/` contains only the bootstrap installer. A complete WinPE layout was not produced, and no corresponding live downloader was found. These directories are not usable offline installation packages. The additional WinPE download command was rejected by automatic approval review with only `blocked by policy`, and was not executed. The already staged, signature-verified installers remain available for operator setup. SDK installation and real WinPE qualification remain pending.
+
 The Windows 11 x64 ISO has now been obtained directly from Microsoft's official download flow; another ISO download is not needed. The Mac's LAN IPv4 address and local model configuration are still required.
 
 After ADK installation, run `python -m scripts.preflight` with the repository's Python 3.12 environment, then build and qualify actual WinPE. The four original VirtualBox VMs remain outside the allowlist.
