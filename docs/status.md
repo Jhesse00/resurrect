@@ -11,15 +11,19 @@
 
 ## Validation recorded during implementation
 
-The current test suite passes 49 tests on Python 3.12.10. Ruff passes after the acceptance-export changes. Dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build passed in prior implementation checks. The login page was also visually inspected in a browser.
+The current test suite passes 52 tests on Python 3.12.10. Ruff passes after the acceptance-export and provider-format changes. Dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build passed in prior implementation checks. The login page was also visually inspected in a browser.
 
 Local tests exercise policy rejection, scoped authentication, replay protection, approvals, operation deduplication, artifact integrity, state transitions, and verified closure. A real loopback TLS test requires client certificates and executes the installed VBoxManage for read-only discovery; existing VMs are excluded from its empty allowlist. PowerShell scripts have been syntax parsed and the TypeScript/Vite build is checked.
 
 These checks do not qualify Windows guest repair.
 
-Acceptance exports now retain the actual incident-bound tool logs, verify their SHA256 hashes and size bounds, and fail acceptance when logs are missing, changed, or absent. Focused tests cover successful downloads, duplicate references, missing/corrupted/oversized logs, and invalid artifact paths. The latest read-only lab check still reports no installed ADK/WinPE, no generated Mac controller configuration, and the dedicated VM running; VM runtime state alone does not verify a healthy Windows installation.
+Acceptance exports now retain the actual incident-bound tool logs, verify their SHA256 hashes and size bounds, and fail acceptance when logs are missing, changed, or absent. Focused tests cover successful downloads, duplicate references, missing/corrupted/oversized logs, and invalid artifact paths.
 
-The exporter observes the requested incident directly rather than searching the 100 most recent summaries. It uses monotonic observation deadlines, exports incomplete evidence as a failed run on timeout, and rejects a returned incident identity mismatch. After a persistent firmware stall was observed, the dedicated demo VM's log was preserved and a cold start restored Windows installation progress. The latest screen showed the next installation stage at 0%; installation completion remains unverified.
+The exporter observes the requested incident directly rather than searching the 100 most recent summaries. It uses monotonic observation deadlines, exports incomplete evidence as a failed run on timeout, and rejects a returned incident identity mismatch. After a persistent firmware stall was observed, the dedicated demo VM's log was preserved and a cold start restored Windows installation progress. Windows subsequently reached its desktop, Guest Additions 7.2.6 became available, and real guest command execution reported Windows build 26300.9457. Baseline capture refused the automatically encrypted disk; dedicated-guest BitLocker decryption was started and full baseline health verification is still pending.
+
+The Mac address was supplied as 192.168.4.42. Local role secrets and PKI were generated for the real host/Mac addresses and protected with restricted ACLs. A real DeepSeek JSON-object handshake passed against https://api.deepseek.com using deepseek-flash and a locally read credential; the key was not printed or committed. Explicit JSON-object provider mode still validates responses against the strict Pydantic diagnosis contract. Tests verify both supported provider formats and rejection of extra response fields.
+
+ADK Deployment Tools and the separate WinPE add-on are now installed; real preflight reports both present. Full image construction failed while adding WinPE-WMI: both the ADK and host DISM read-only package queries returned error 87, with PE-provider initialization errors. Logs are retained under ignored var/prerequisites/. No WinPE ISO or runtime qualification is claimed from this failed build. Builder fixes and further servicing diagnosis are in progress.
 
 Official ADK and WinPE 10.1.26100.9457 installers have been downloaded locally and their Microsoft Authenticode signatures validated. The official Python 3.12.10 x64 embeddable archive was downloaded, checked against the vendor checksum, and its extracted executable's Python Software Foundation signature validated. Its actual isolated runtime passed native imports, typed contract roundtrip, Ed25519, SQLite transaction, and TLS context checks with the pinned recovery dependencies on this Windows host. Evidence is under ignored `var/prerequisites/`; see [lab preparation](lab-preparation.md). This scope is `WINDOWS_HOST_PACKAGING_ONLY`, not WinPE compatibility. The WinPE build now runs that probe before committing the image, and bootstrap qualification requires the probe to succeed again inside actual WinPE.
 
@@ -31,10 +35,10 @@ The official Windows 11 x64 English ISO for build 26300.9457 was downloaded thro
 
 | Gate | Status |
 | --- | --- |
-| Dedicated Windows 11 installation and powered-off baseline | Verified ISO and dedicated VM created; installation started, completion/baseline pending |
-| ADK/WinPE image and embedded Python runtime | Signed installers staged; installation and actual WinPE runtime pending |
-| Real Mac controller communication | Pending Mac address/configuration |
-| Model API request | Pending model name and local credential |
+| Dedicated Windows 11 installation and powered-off baseline | Desktop and guest command access verified; disk decryption and baseline health/snapshot pending |
+| ADK/WinPE image and embedded Python runtime | SDK/add-on installed; image servicing fails with error 87; actual runtime pending |
+| Real Mac controller communication | Address and local configuration supplied; Mac deployment/communication pending |
+| Model API request | Real DeepSeek structured handshake passed; evidence-backed diagnosis acceptance pending |
 | Windows service deployment under VBox-owning account | Not yet run |
 | WinPE disk/agent/servicing and UEFI switching qualification | Not yet run |
 | Real BCD recovery, three runs | Not yet run |
@@ -44,4 +48,4 @@ The official Windows 11 x64 English ISO for build 26300.9457 was downloaded thro
 
 No real recovery acceptance run or production-ready release is claimed. The next work is provisioning and qualification using setup.md, followed by the three-case acceptance run.
 
-The attempted ADK offline layout ended with a native downloader payload-fetch failure. No complete ADK/WinPE layout was obtained. An additional WinPE download command was rejected by automatic approval review (`blocked by policy`; no further reason returned). Installation and WinPE acceptance are still pending; see lab-preparation.md for the observed scope.
+The earlier ADK offline layout ended with a native downloader payload-fetch failure, and an additional download command was rejected by automatic approval review (`blocked by policy`; no further reason returned). Subsequent user-authorized installation through the staged local installers succeeded. WinPE image servicing and acceptance are still pending; see lab-preparation.md for earlier evidence.

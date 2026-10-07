@@ -26,8 +26,11 @@ class DiagnosticAgent:
             "listed playbook. Cite actual finding IDs. If ambiguous use diagnosis unknown. "
             "Confidence is advisory. A human and deterministic policy authorize all mutations."
         )
+        if config.model_response_format == "json_object":
+            prompt += " Return only a JSON object matching this schema: " + json.dumps(schema)
         payload = {
             "model": config.model_name,
+            "max_tokens": 2048,
             "messages": [
                 {"role": "system", "content": prompt},
                 {
@@ -46,6 +49,8 @@ class DiagnosticAgent:
                 "json_schema": {"name": "diagnosis", "strict": True, "schema": schema},
             },
         }
+        if config.model_response_format == "json_object":
+            payload["response_format"] = {"type": "json_object"}
         failure = "No response"
         async with httpx.AsyncClient(timeout=60, follow_redirects=False, trust_env=False) as client:
             for _ in range(2):

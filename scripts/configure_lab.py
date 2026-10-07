@@ -106,12 +106,17 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("var/lab"))
     parser.add_argument("--model-base-url", default="https://api.openai.com/v1")
     parser.add_argument("--model-name", required=True)
+    parser.add_argument("--model-response-format", choices=["json_schema", "json_object"], default="json_schema")
+    parser.add_argument("--admin-password-file", type=Path, help="Protected local file; omit to prompt interactively")
     args = parser.parse_args()
     ipaddress.ip_network(args.network)
     if args.output.exists():
         raise SystemExit("Output already exists; never silently replace enrolled secrets")
-    password = getpass.getpass("Initial administrator password (minimum 12 characters): ")
-    if len(password) < 12 or password != getpass.getpass("Confirm password: "):
+    password = (
+        args.admin_password_file.read_text(encoding="utf-8-sig").strip()
+        if args.admin_password_file else getpass.getpass("Initial administrator password (minimum 12 characters): ")
+    )
+    if len(password) < 12 or (not args.admin_password_file and password != getpass.getpass("Confirm password: ")):
         raise SystemExit("Password too short or confirmation differs")
     root = args.output.resolve()
     root.mkdir(parents=True)
@@ -151,6 +156,7 @@ def main():
             "dashboard_dir": "dashboard/dist",
             "model_base_url": args.model_base_url,
             "model_name": args.model_name,
+            "model_response_format": args.model_response_format,
             "qualification_mode": True,
         },
     )

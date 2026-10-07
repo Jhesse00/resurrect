@@ -21,10 +21,10 @@ async def probe(args):
                 "messages": [
                     {
                         "role": "user",
-                        "content": "Return the schema-defined handshake; no recovery task is being executed.",
+                        "content": 'Return only this JSON object: {"ready": true}. No recovery task is being executed.',
                     }
                 ],
-                "response_format": {
+                "response_format": {"type": "json_object"} if args.response_format == "json_object" else {
                     "type": "json_schema",
                     "json_schema": {
                         "name": "resurrect_handshake",
@@ -52,6 +52,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="https://api.openai.com/v1")
     parser.add_argument("--model", required=True)
+    parser.add_argument("--response-format", choices=["json_schema", "json_object"], default="json_schema")
     asyncio.run(probe(parser.parse_args()))
 
 

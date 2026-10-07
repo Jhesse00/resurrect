@@ -25,6 +25,8 @@ Generate local configuration on the Windows host from the repository root:
 
 The command prompts for an administrator password and creates `var/lab/` with unique per-role credentials, configuration, and private PKI. It never prints secrets. Protect this directory with an ACL allowing the service-owning account and SYSTEM; remove broad inherited access. On macOS use owner-only permissions for secret files.
 
+For a provider using JSON-object mode, pass `--model-response-format json_object` and use the same `--response-format json_object` option with `scripts.model_probe`. DeepSeek was verified locally with base URL `https://api.deepseek.com` and model `deepseek-flash`. The model's JSON still undergoes strict Pydantic validation; provider mode cannot relax tool or approval policy. An automated operator setup may use `--admin-password-file` pointing to a protected local password file instead of interactive prompts. Never supply a password directly on the command line.
+
 The bridge grants verifier and WinPE contain only the approval public key. The controller retains the signing secret.
 
 Copy to the Mac only the source/build artifacts, `controller.json`, CA certificate, controller server certificate/key, and controller client certificate/key. Preserve their documented relative paths under `var/lab/`. Keep the CA private key offline on the host; do not distribute it to guests.

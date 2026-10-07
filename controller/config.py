@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 
@@ -28,6 +29,7 @@ class Settings(Contract):
     approval_seconds: int = 900
     model_base_url: str | None = None
     model_name: str | None = None
+    model_response_format: Literal['json_schema', 'json_object'] = 'json_schema'
     model_key_env: str = "RESURRECT_MODEL_API_KEY"
     qualification_mode: bool = False
 
