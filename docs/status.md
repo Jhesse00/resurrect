@@ -11,7 +11,7 @@
 
 ## Validation recorded during implementation
 
-The current test suite passes 39 tests on Python 3.12.10. Ruff, dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build pass. The login page was also visually inspected in a browser.
+The current test suite passes 40 tests on Python 3.12.10. Ruff, dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build pass. The login page was also visually inspected in a browser.
 
 Local tests exercise policy rejection, scoped authentication, replay protection, approvals, operation deduplication, artifact integrity, state transitions, and verified closure. A real loopback TLS test requires client certificates and executes the installed VBoxManage for read-only discovery; existing VMs are excluded from its empty allowlist. PowerShell scripts have been syntax parsed and the TypeScript/Vite build is checked.
 
@@ -21,11 +21,13 @@ Official ADK and WinPE 10.1.26100.9457 installers have been downloaded locally a
 
 Timed-out commands retain partial logs; failed and uncertain repair logs are collected before escalation. Completed transfers are hash checked and reused, and multichunk downloads respect the authenticated rate limit.
 
+The official Windows 11 x64 English ISO for build 26300.9457 was downloaded through Microsoft's official flow and verified against its published SHA256. Its genuine install.wim was copied locally with a recorded hash and observed Pro image index 6. A dedicated UEFI/TPM 2.0/Secure Boot/NAT VM was created using the real VBoxManage implementation; its unattended Windows 11 Pro installation was started. Installation completion, fresh Windows telemetry, and a healthy baseline have not yet been verified. The original four VMs remain outside the allowlist. A real guard test confirms duplicate provisioning is rejected without changing VM registration or the original receipt.
+
 ## Gates still pending
 
 | Gate | Status |
 | --- | --- |
-| Dedicated Windows 11 installation and powered-off baseline | Pending official ISO and guest setup |
+| Dedicated Windows 11 installation and powered-off baseline | Verified ISO and dedicated VM created; installation started, completion/baseline pending |
 | ADK/WinPE image and embedded Python runtime | Signed installers staged; installation and actual WinPE runtime pending |
 | Real Mac controller communication | Pending Mac address/configuration |
 | Model API request | Pending model name and local credential |

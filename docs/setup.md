@@ -11,7 +11,7 @@
 
 Do not put API keys in chat, Git, the dashboard, the endpoint, or the WinPE ISO. The model key belongs only in the controller environment.
 
-On this host the official ADK/WinPE installers and Python embedded runtime are already staged under ignored `var/prerequisites/`, with publisher verification and packaging evidence described in [lab-preparation.md](lab-preparation.md). Installation and actual WinPE qualification are still required.
+On this host the official ADK/WinPE installers and Python embedded runtime are already staged under ignored `var/prerequisites/`. The verified Windows 11 ISO and genuine repair WIM are under `var/media/`, and the dedicated VM has been created with unattended installation initiated. Publisher verification and current lab evidence are described in [lab-preparation.md](lab-preparation.md). Installation completion and actual WinPE qualification are still required. Do not recreate or overwrite the existing dedicated VM.
 
 ## Install and configure
 
