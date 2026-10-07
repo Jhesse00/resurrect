@@ -1,0 +1,8 @@
+id: rollback_update
+risk: HIGH_RISK
+requires_approval: true
+evidence: qualified_update_failure
+implementation: recovery_agent.tools.RecoveryTools.rollback_update
+fallback: restore_snapshot
+fallback_requires_separate_approval: true
+postconditions: [fresh_windows_boot, servicing_clear, verified_endpoint_health]

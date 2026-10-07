@@ -1,0 +1,9 @@
+{
+  "controller_url": "https://MAC_LAN_ADDRESS:8443",
+  "device_id": "GENERATED_BY_LAB_SETUP",
+  "key_id": "endpoint-demo",
+  "secret": "GENERATED_BY_LAB_SETUP",
+  "required_services": ["EventLog", "RpcSs", "Schedule"],
+  "probe_directory": "C:\\ProgramData\\Resurrect\\Endpoint",
+  "client_certificate_thumbprint": null
+}

@@ -1,0 +1,6 @@
+id: offline_system_repair
+risk: HIGH_RISK
+requires_approval: true
+evidence: positive_system_file_corruption
+implementation: recovery_agent.tools.RecoveryTools.offline_system_repair
+postconditions: [offline_servicing_completed, fresh_windows_boot, verified_endpoint_health]

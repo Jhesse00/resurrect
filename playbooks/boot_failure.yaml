@@ -1,0 +1,6 @@
+id: repair_bcd
+risk: HIGH_RISK
+requires_approval: true
+evidence: positive_invalid_bcd
+implementation: recovery_agent.tools.RecoveryTools.repair_bcd
+postconditions: [readable_offline_bcd, fresh_windows_boot, verified_endpoint_health]
