@@ -4,7 +4,61 @@ import hashlib
 import httpx
 import pytest
 
-from scripts.acceptance import export_artifacts
+from scripts.acceptance import export_artifacts, observe_incident
+
+
+@pytest.mark.parametrize("outcome", ["verified_recovery", "escalated"])
+def test_observation_reads_requested_incident_without_recent_list(outcome):
+    requested = []
+
+    def handler(request):
+        requested.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={"incident": {"id": "older-incident", "closed_at": 123, "outcome": outcome}},
+        )
+
+    async def run():
+        async with httpx.AsyncClient(
+            base_url="https://controller", transport=httpx.MockTransport(handler)
+        ) as client:
+            return await observe_incident(client, "older-incident", timeout=10)
+
+    bundle, terminal = asyncio.run(run())
+    assert terminal
+    assert bundle["incident"]["outcome"] == outcome
+    assert requested == ["/api/incidents/older-incident"]
+
+
+def test_observation_timeout_retains_incomplete_incident():
+    async def run():
+        async with httpx.AsyncClient(
+            base_url="https://controller",
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(
+                    200, json={"incident": {"id": "id", "closed_at": None, "outcome": None}}
+                )
+            ),
+        ) as client:
+            return await observe_incident(client, "id", timeout=0)
+
+    bundle, terminal = asyncio.run(run())
+    assert not terminal
+    assert bundle["incident"]["closed_at"] is None
+
+
+def test_observation_rejects_mismatched_incident():
+    async def run():
+        async with httpx.AsyncClient(
+            base_url="https://controller",
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json={"incident": {"id": "other"}})
+            ),
+        ) as client:
+            return await observe_incident(client, "id", timeout=0)
+
+    with pytest.raises(ValueError, match="different incident"):
+        asyncio.run(run())
 
 
 def events(*digests):

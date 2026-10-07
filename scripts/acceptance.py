@@ -17,6 +17,24 @@ import httpx
 from shared.artifacts import MAX_SIZE
 
 
+async def observe_incident(client, incident_id, timeout, poll_interval=5):
+    """Read the requested durable record, including incidents outside the recent list."""
+    deadline = time.monotonic() + timeout
+    while True:
+        response = await client.get(f"/api/incidents/{incident_id}")
+        response.raise_for_status()
+        bundle = response.json()
+        selected = bundle["incident"]
+        if selected["id"] != str(incident_id):
+            raise ValueError("Controller returned a different incident")
+        if selected["closed_at"] is not None or selected["outcome"] == "escalated":
+            return bundle, True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return bundle, False
+        await asyncio.sleep(min(poll_interval, remaining))
+
+
 async def export_artifacts(client, incident_id, events, output):
     """Retain incident-bound logs using digests as filenames, never supplied paths."""
     digests = set()
@@ -88,20 +106,8 @@ async def run(args):
             "/api/session", json={"username": args.username, "password": password}
         )
         response.raise_for_status()
-        deadline = time.time() + args.timeout
-        selected = None
-        while time.time() < deadline:
-            response = await client.get("/api/incidents")
-            response.raise_for_status()
-            selected = next((x for x in response.json() if x["id"] == str(args.incident_id)), None)
-            if selected and (selected["closed_at"] or selected["outcome"] == "escalated"):
-                break
-            await asyncio.sleep(5)
-        if not selected:
-            raise SystemExit("No matching real incident was observed")
-        response = await client.get(f"/api/incidents/{args.incident_id}")
-        response.raise_for_status()
-        bundle = response.json()
+        bundle, terminal = await observe_incident(client, args.incident_id, args.timeout)
+        selected = bundle["incident"]
         transitions = [
             x["payload"]["to"] for x in bundle["events"] if x["kind"] == "state_transition"
         ]
@@ -115,7 +121,9 @@ async def run(args):
             "update": {"rollback_update", "restore_snapshot"},
         }[args.case]
         valid = (
-            selected["outcome"] == "verified_recovery"
+            terminal
+            and selected["closed_at"] is not None
+            and selected["outcome"] == "verified_recovery"
             and selected["verify_count"] >= 6
             and transitions.count("AWAITING_APPROVAL") == 2
             and {"RECOVERY_BOOT", "RECOVERING", "REBOOTING", "VERIFYING", "HEALTHY"}
@@ -147,6 +155,7 @@ async def run(args):
             "case": args.case,
             "exported_at": time.time(),
             "source": args.controller,
+            "observation_timed_out": not terminal,
             "note": "Requires review against qualified lab manifest",
         }
         body = json.dumps(bundle, indent=2).encode()

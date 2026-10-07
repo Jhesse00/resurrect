@@ -33,3 +33,5 @@ Stop automatic mutation. Inspect bridge ledger, actual VM state, and saved artif
 Retain the qualified profile/media versions, fault proof, state-transition timeline, collected findings and tool artifacts, both human approvals, action results, post-reboot challenge responses, and incident outcome/duration. Review the acceptance export against the actual lab manifest before signing off the release.
 
 The acceptance exporter downloads referenced tool logs into `artifacts/` using their SHA256 digests as filenames. It checks their hashes and size bounds and records download failures in `exported_artifacts`. Missing, changed, or absent logs prevent an acceptance pass; metadata alone is insufficient.
+
+The exporter reads the specified incident directly, including incidents older than the recent dashboard summary list. If observation times out, it retains the available evidence with `observation_timed_out: true` and reports failure rather than assuming eventual recovery.

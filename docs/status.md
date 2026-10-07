@@ -11,13 +11,15 @@
 
 ## Validation recorded during implementation
 
-The current test suite passes 45 tests on Python 3.12.10. Ruff passes after the acceptance-export change. Dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build passed in prior implementation checks. The login page was also visually inspected in a browser.
+The current test suite passes 49 tests on Python 3.12.10. Ruff passes after the acceptance-export changes. Dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build passed in prior implementation checks. The login page was also visually inspected in a browser.
 
 Local tests exercise policy rejection, scoped authentication, replay protection, approvals, operation deduplication, artifact integrity, state transitions, and verified closure. A real loopback TLS test requires client certificates and executes the installed VBoxManage for read-only discovery; existing VMs are excluded from its empty allowlist. PowerShell scripts have been syntax parsed and the TypeScript/Vite build is checked.
 
 These checks do not qualify Windows guest repair.
 
 Acceptance exports now retain the actual incident-bound tool logs, verify their SHA256 hashes and size bounds, and fail acceptance when logs are missing, changed, or absent. Focused tests cover successful downloads, duplicate references, missing/corrupted/oversized logs, and invalid artifact paths. The latest read-only lab check still reports no installed ADK/WinPE, no generated Mac controller configuration, and the dedicated VM running; VM runtime state alone does not verify a healthy Windows installation.
+
+The exporter observes the requested incident directly rather than searching the 100 most recent summaries. It uses monotonic observation deadlines, exports incomplete evidence as a failed run on timeout, and rejects a returned incident identity mismatch. After a persistent firmware stall was observed, the dedicated demo VM's log was preserved and a cold start restored Windows installation progress. The latest screen showed the next installation stage at 0%; installation completion remains unverified.
 
 Official ADK and WinPE 10.1.26100.9457 installers have been downloaded locally and their Microsoft Authenticode signatures validated. The official Python 3.12.10 x64 embeddable archive was downloaded, checked against the vendor checksum, and its extracted executable's Python Software Foundation signature validated. Its actual isolated runtime passed native imports, typed contract roundtrip, Ed25519, SQLite transaction, and TLS context checks with the pinned recovery dependencies on this Windows host. Evidence is under ignored `var/prerequisites/`; see [lab preparation](lab-preparation.md). This scope is `WINDOWS_HOST_PACKAGING_ONLY`, not WinPE compatibility. The WinPE build now runs that probe before committing the image, and bootstrap qualification requires the probe to succeed again inside actual WinPE.
 

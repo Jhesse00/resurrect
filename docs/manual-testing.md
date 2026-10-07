@@ -25,7 +25,7 @@ Set-Location 'C:\Users\johan\Desktop\capstone agent\resurrect'
 .\.venv\Scripts\python.exe -m scripts.preflight
 ```
 
-Expected: the current suite passes 45 tests. Preflight may exit with code 2 because ADK/WinPE are not installed. Its `NOT_RUN` integration fields are intentional; passing tests cannot establish successful Windows repair.
+Expected: the current suite passes 49 tests. Preflight may exit with code 2 because ADK/WinPE are not installed. Its `NOT_RUN` integration fields are intentional; passing tests cannot establish successful Windows repair.
 
 Build the dashboard in the same host terminal:
 
