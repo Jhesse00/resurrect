@@ -25,7 +25,7 @@ Run these local host commands in order:
 .\.venv\Scripts\python.exe -m scripts.qualification return-windows
 ```
 
-The collector refuses success until the bridge has a real authenticated recovery session and a completed compatible scan. The scan checks stable identities, BitLocker, Windows build/edition, BCD, SFC verification, and package inventory.
+The collector refuses success until the bridge has a real authenticated recovery session and a completed compatible scan. The scan checks stable identities, BitLocker, Windows build/edition, BCD, SFC verification, and package inventory. It also records the actual runtime probe inside WinPE; host packaging evidence cannot satisfy this gate. Inspect the runtime dependency versions and retained `runtime-startup.log` in addition to command logs.
 
 Record real evidence artifacts for `mac_https`, `windows_heartbeat`, `service_account`, `trusted_servicing_source`, and `windows_return` using `qualification record --gate NAME --artifact PATH`. Review their contents; naming an arbitrary file does not prove a gate. Servicing-source evidence must include a successful controlled offline servicing trial against this Windows image.
 

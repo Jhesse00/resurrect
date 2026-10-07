@@ -1,5 +1,7 @@
 """Contract integration tests; these do not count as real VM acceptance runs."""
 
+import base64
+import hashlib
 import time
 from uuid import uuid4
 
@@ -7,6 +9,7 @@ from sqlalchemy import select
 
 from controller.agents.orchestrator import Orchestrator
 from controller.db.models import Approval, Device, Event, Incident
+from shared.artifacts import ArtifactStore
 from shared.contracts import Diagnosis, Finding, Job, Scan, State, Tool
 from tests.test_verification import send
 
@@ -173,3 +176,47 @@ async def test_expired_approval_escalates(app, settings, logged_in, profile):
     await worker.tick(str(profile.device_id))
     with app.state.db() as session:
         assert session.get(Device, str(profile.device_id)).state == State.ESCALATED
+
+
+async def test_uncertain_repair_logs_are_collected_before_escalation(app, settings, profile):
+    outage(app, profile)
+    content = b"DISM partial output; process timed out"
+    digest = hashlib.sha256(content).hexdigest()
+    operation_id, session_id, incident_id = uuid4(), uuid4(), uuid4()
+    with app.state.db() as session:
+        device = session.get(Device, str(profile.device_id))
+        device.state, device.incident_id = State.RECOVERING.value, str(incident_id)
+        session.add(
+            Incident(
+                id=str(incident_id),
+                device_id=device.id,
+                session_id=str(session_id),
+                old_boot_id=device.boot_id,
+                stage="repair_wait",
+                stage_at=time.time(),
+                operation_id=str(operation_id),
+                opened_at=time.time(),
+            )
+        )
+        session.commit()
+
+    class FailedBridge:
+        async def request(self, method, target, value=None):
+            if target == f"/v1/jobs/{operation_id}":
+                return {
+                    "status": "uncertain",
+                    "result": {
+                        "output": {"artifacts": [{"sha256": digest, "name": digest + ".artifact"}]}
+                    },
+                }
+            assert target == f"/v1/artifacts/{profile.device_id}/{session_id}/{digest}/0"
+            return {"chunks": 1, "content": base64.b64encode(content).decode()}
+
+    worker = Orchestrator(settings, app.state.db, bridge=FailedBridge())
+    await worker.tick(str(profile.device_id))
+    stored = ArtifactStore(settings.data_dir / "artifacts")
+    assert stored.path(str(profile.device_id), str(session_id), digest).read_bytes() == content
+    with app.state.db() as session:
+        assert session.get(Device, str(profile.device_id)).state == State.ESCALATED
+        kinds = list(session.scalars(select(Event.kind).order_by(Event.id)))
+        assert kinds.index("artifacts_collected") < kinds.index("operation_result")

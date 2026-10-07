@@ -306,16 +306,7 @@ class Orchestrator:
             )
         elif incident.stage in ("boot_wait", "scan_wait", "repair_wait"):
             value = await self.bridge.request("GET", f"/v1/jobs/{incident.operation_id}")
-            if value["status"] in ("failed", "uncertain"):
-                record(session, "operation_result", value, device, incident)
-                escalate(
-                    session,
-                    device,
-                    incident,
-                    f"Operation {value['status']}; manual reconciliation required",
-                )
-                return
-            if value["status"] != "succeeded":
+            if value["status"] not in ("succeeded", "failed", "uncertain"):
                 timeout = config.recovery_boot_timeout if incident.stage == "boot_wait" else 2400
                 if now - incident.stage_at > timeout:
                     escalate(
@@ -344,6 +335,15 @@ class Orchestrator:
                     device,
                     incident,
                 )
+            if value["status"] in ("failed", "uncertain"):
+                record(session, "operation_result", value, device, incident)
+                escalate(
+                    session,
+                    device,
+                    incident,
+                    f"Operation {value['status']}; manual reconciliation required",
+                )
+                return
             if incident.stage == "boot_wait":
                 observed = await self.bridge.request("GET", f"/v1/devices/{device.id}/state")
                 active = observed.get("session")

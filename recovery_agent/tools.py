@@ -8,6 +8,7 @@ from uuid import uuid4
 from Registry import Registry
 
 from recovery_agent.disk import OfflineDisk
+from recovery_agent.runtime import probe
 from shared.contracts import Finding, Job, Profile, Scan, Tool
 
 
@@ -21,15 +22,35 @@ class RecoveryTools:
 
     def run(self, operation: str, arguments: list[str], timeout=120):
         started = time.time()
-        result = subprocess.run(
-            arguments,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            shell=False,
-        )
+        try:
+            result = subprocess.run(
+                arguments,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                shell=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            # A killed servicing process can have partially modified the image.
+            # Preserve its partial output and let the agent report uncertainty.
+            def decode(value):
+                return (
+                    value.decode("utf-8", errors="replace")
+                    if isinstance(value, bytes)
+                    else value or ""
+                )
+
+            artifact = self.log_dir / f"{operation}-{uuid4()}.log"
+            artifact.write_text(
+                decode(exc.stdout)
+                + "\n"
+                + decode(exc.stderr)
+                + f"\nResurrect: command timed out after {timeout} seconds; outcome uncertain.\n",
+                encoding="utf-8",
+            )
+            raise
         text = result.stdout + "\n" + result.stderr
         artifact = self.log_dir / f"{operation}-{uuid4()}.log"
         artifact.write_text(text, encoding="utf-8")
@@ -67,6 +88,7 @@ class RecoveryTools:
 
     def scan(self, job: Job):
         disk, windows, efi = self.roots()
+        disk["recovery_runtime"] = probe()
         bcd = self.run(
             "inspect-bcd",
             [

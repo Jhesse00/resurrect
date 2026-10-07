@@ -13,6 +13,21 @@ from shared.contracts import Job, Scan, Tool
 from shared.ledger import Ledger
 
 
+def validate_runtime_evidence(scan: Scan):
+    identities = [finding for finding in scan.findings if finding.category == "identity"]
+    if len(identities) != 1:
+        raise ValueError("Expected one stable installation identity finding")
+    runtime = identities[0].observed.get("recovery_runtime", {})
+    if (
+        runtime.get("scope") != "WINPE_RUNTIME"
+        or not str(runtime.get("python", "")).startswith("3.12.")
+        or runtime.get("architecture") != "x64"
+        or not {"native_imports", "typed_contract", "ed25519", "sqlite_transaction", "tls_context"}
+        <= set(runtime.get("checks", []))
+    ):
+        raise ValueError("Actual WinPE Python runtime evidence is missing or incompatible")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["start", "collect", "return-windows", "record", "seal"])
@@ -64,6 +79,7 @@ def main():
         scan = Scan.model_validate(result["result"]["output"]["scan"])
         if not scan.compatible or scan.errors:
             raise SystemExit("Offline disk/tooling qualification failed; inspect bridge evidence")
+        validate_runtime_evidence(scan)
         write_json(args.lab / "qualification-scan.json", result)
         manifest["gates"]["winpe_python_https_disk_scan"] = {
             "passed_at": time.time(),

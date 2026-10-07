@@ -55,6 +55,9 @@ try {
     & (Join-Path $repo '.venv\Scripts\python.exe') -m pip install --target (Join-Path $target 'libs') -r (Join-Path $repo 'requirements-winpe.lock')
     if ($LASTEXITCODE -ne 0) { throw 'WinPE dependency installation failed' }
     @('python312.zip','.','..','..\libs','import site') | Set-Content -LiteralPath (Join-Path $target 'python\python312._pth') -Encoding ASCII
+    $runtimeEvidence=& (Join-Path $target 'python\python.exe') -m recovery_agent.runtime
+    if ($LASTEXITCODE -ne 0) { throw 'Embedded runtime/dependency packaging failed; WinPE image will not be committed' }
+    $runtimeEvidence | Set-Content -LiteralPath (Join-Path $WorkDirectory 'runtime-packaging.json') -Encoding UTF8
     $config=Get-Content -LiteralPath (Join-Path $target 'recovery.json') -Raw | ConvertFrom-Json
     $config.ca_file='X:\Resurrect\ca.pem'
     if ($ClientCertificate) {

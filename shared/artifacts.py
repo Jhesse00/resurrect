@@ -91,10 +91,18 @@ async def upload(client, device: str, session: str, path: Path):
 
 
 async def download(client, store: ArtifactStore, device: str, session: str, digest: str):
+    target = store.path(device, session, digest)
+    if target.is_file():
+        with target.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() == digest:
+                return
+        raise ValueError("Stored artifact hash mismatch; inspect local evidence storage")
     index, chunks = 0, 1
     while index < chunks:
         value = await client.request("GET", f"/v1/artifacts/{device}/{session}/{digest}/{index}")
         chunks = value["chunks"]
         store.put(device, session, digest, index, value["content"])
         index += 1
+        if index < chunks:
+            await asyncio.sleep(0.75)
     store.commit(device, session, digest, chunks)

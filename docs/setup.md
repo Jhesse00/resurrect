@@ -11,6 +11,8 @@
 
 Do not put API keys in chat, Git, the dashboard, the endpoint, or the WinPE ISO. The model key belongs only in the controller environment.
 
+On this host the official ADK/WinPE installers and Python embedded runtime are already staged under ignored `var/prerequisites/`, with publisher verification and packaging evidence described in [lab-preparation.md](lab-preparation.md). Installation and actual WinPE qualification are still required.
+
 ## Install and configure
 
 Install Python 3.12 and Node, then follow the dependency commands in README. For Windows service deployment use a regular CPython installation and verify the service runtime; local tests currently ran on Microsoft Store Python 3.12.10.

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from uuid import UUID
 
+from recovery_agent.runtime import probe
 from recovery_agent.tools import RecoveryTools
 from shared.artifacts import upload
 from shared.client import SignedClient
@@ -20,6 +21,9 @@ async def run(config: dict):
         or not Path("X:/Windows/System32/wpeutil.exe").exists()
     ):
         raise RuntimeError("The recovery agent must execute inside qualified WinPE")
+    log_dir = Path(config["log_dir"])
+    log_dir.mkdir(parents=True, exist_ok=True)
+    (log_dir / "runtime-startup.log").write_text(json.dumps(probe(), indent=2), encoding="utf-8")
     client = SignedClient(
         config["bridge_url"],
         config["key_id"],

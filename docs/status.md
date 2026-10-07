@@ -11,18 +11,22 @@
 
 ## Validation recorded during implementation
 
-The current test suite passes 34 tests on Python 3.12.10. Ruff, dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build pass. The login page was also visually inspected in a browser.
+The current test suite passes 39 tests on Python 3.12.10. Ruff, dependency checks, PowerShell syntax parsing, and the TypeScript/Vite production build pass. The login page was also visually inspected in a browser.
 
 Local tests exercise policy rejection, scoped authentication, replay protection, approvals, operation deduplication, artifact integrity, state transitions, and verified closure. A real loopback TLS test requires client certificates and executes the installed VBoxManage for read-only discovery; existing VMs are excluded from its empty allowlist. PowerShell scripts have been syntax parsed and the TypeScript/Vite build is checked.
 
 These checks do not qualify Windows guest repair.
+
+Official ADK and WinPE 10.1.26100.9457 installers have been downloaded locally and their Microsoft Authenticode signatures validated. The official Python 3.12.10 x64 embeddable archive was downloaded, checked against the vendor checksum, and its extracted executable's Python Software Foundation signature validated. Its actual isolated runtime passed native imports, typed contract roundtrip, Ed25519, SQLite transaction, and TLS context checks with the pinned recovery dependencies on this Windows host. Evidence is under ignored `var/prerequisites/`; see [lab preparation](lab-preparation.md). This scope is `WINDOWS_HOST_PACKAGING_ONLY`, not WinPE compatibility. The WinPE build now runs that probe before committing the image, and bootstrap qualification requires the probe to succeed again inside actual WinPE.
+
+Timed-out commands retain partial logs; failed and uncertain repair logs are collected before escalation. Completed transfers are hash checked and reused, and multichunk downloads respect the authenticated rate limit.
 
 ## Gates still pending
 
 | Gate | Status |
 | --- | --- |
 | Dedicated Windows 11 installation and powered-off baseline | Pending official ISO and guest setup |
-| ADK/WinPE image and embedded Python runtime | ADK/WinPE not installed at inspection |
+| ADK/WinPE image and embedded Python runtime | Signed installers staged; installation and actual WinPE runtime pending |
 | Real Mac controller communication | Pending Mac address/configuration |
 | Model API request | Pending model name and local credential |
 | Windows service deployment under VBox-owning account | Not yet run |
