@@ -4,7 +4,7 @@ Follow these stages in order. Commands labeled **host** run on the physical Wind
 
 ## 1. What you can test today
 
-The software is implemented, but the real recovery demo is **not yet qualified**. The dedicated VM's Windows installation was started; the last observed installer screen reached 59%, followed by a reset. Windows startup and a healthy baseline have not been verified. That observation does not establish BCD corruption.
+The software is implemented, but the real recovery demo is **not yet qualified**. Windows has reached the desktop in the dedicated VM, real guest command access works, the disk is fully decrypted, and its disk/EFI identities have been captured. Baseline health checks and a verified snapshot remain pending. The ADK and WinPE add-on are installed, but WinPE image servicing currently fails with DISM error 87; image boot/runtime qualification remains pending.
 
 Already available on the host:
 
@@ -25,7 +25,7 @@ Set-Location 'C:\Users\johan\Desktop\capstone agent\resurrect'
 .\.venv\Scripts\python.exe -m scripts.preflight
 ```
 
-Expected: the current suite passes 49 tests. Preflight may exit with code 2 because ADK/WinPE are not installed. Its `NOT_RUN` integration fields are intentional; passing tests cannot establish successful Windows repair.
+Expected: the current suite passes 52 tests. Preflight reports the installed ADK/WinPE prerequisites, but its `NOT_RUN` integration fields remain intentional; passing tests or SDK presence cannot establish successful Windows repair.
 
 Build the dashboard in the same host terminal:
 

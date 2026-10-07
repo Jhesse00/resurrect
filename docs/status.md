@@ -35,7 +35,7 @@ The official Windows 11 x64 English ISO for build 26300.9457 was downloaded thro
 
 | Gate | Status |
 | --- | --- |
-| Dedicated Windows 11 installation and powered-off baseline | Desktop and guest command access verified; disk decryption and baseline health/snapshot pending |
+| Dedicated Windows 11 installation and powered-off baseline | Desktop/guest command access verified; disk fully decrypted and identities captured; SFC running; baseline health/snapshot pending |
 | ADK/WinPE image and embedded Python runtime | SDK/add-on installed; image servicing fails with error 87; actual runtime pending |
 | Real Mac controller communication | Address and local configuration supplied; Mac deployment/communication pending |
 | Model API request | Real DeepSeek structured handshake passed; evidence-backed diagnosis acceptance pending |
