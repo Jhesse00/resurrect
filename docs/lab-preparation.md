@@ -1,6 +1,6 @@
 # Local preparation evidence
 
-These observations were made on the Windows host on 2026-10-07. They do not establish Mac connectivity, WinPE boot, guest repair, or production readiness.
+These observations were made in the Windows lab on 2026-10-07. Stock WinPE boot and its embedded Python runtime have been observed. Mac connectivity, full recovery-image qualification, guest repair, and production readiness remain unproven.
 
 ## Staged official prerequisites
 
@@ -20,15 +20,15 @@ Microsoft lists this ADK/WinPE pair for current supported x64 Windows releases. 
 
 `var/prerequisites/runtime-packaging/runtime-packaging.json` records a successful execution of the actual isolated embedded interpreter with the pinned recovery dependencies. It exercises native Pydantic/cryptography imports, recovery module imports, contract serialization, Ed25519 signing/verification, an in-memory SQLite transaction, and TLS context construction. No hypervisor or offline disk mutation is performed.
 
-Scope: `WINDOWS_HOST_PACKAGING_ONLY`. Python: 3.12.10 x64. Actual WinPE execution remains mandatory; a host result cannot satisfy the qualification collector.
+The initial scope was `WINDOWS_HOST_PACKAGING_ONLY`. Python: 3.12.10 x64. A subsequent credential-free stock WinPE image passed the actual probe with scope `WINPE_RUNTIME` in the dedicated VM. Its screenshot is `var/provision/winpe-probe-screen.png`; the JSON was preserved on the identity-checked guest disk under `C:\ResurrectQualification\runtime-probe.json`. A host result cannot satisfy the qualification collector, and the diagnostic image does not replace full recovery-agent qualification.
 
 ## Required operator setup
 
-The current shell is not elevated. Install the staged ADK executable as an administrator, choosing **Deployment Tools**, then install the staged WinPE add-on. Complete the vendor's installation flow and applicable servicing instructions. Installation is not silently assumed from a successful download.
+Deployment Tools and the separate WinPE add-on were installed through the staged Microsoft installers with elevation. Preflight confirms both are present. New installations still require the vendor's setup flow and applicable servicing instructions; a download alone does not prove installation.
 
 An official `/quiet /layout` download was also attempted without elevation. The ADK reached payload acquisition but failed while fetching `Toolkit Documentation-x86_en-us.msi`; its log reports `HttpSendRequest` failure and an unsuccessful terminal result. The process exited, and the partial `adk-layout/` contains only the bootstrap installer. A complete WinPE layout was not produced, and no corresponding live downloader was found. These directories are not usable offline installation packages. The additional WinPE download command was rejected by automatic approval review with only `blocked by policy`, and was not executed. The already staged, signature-verified installers remain available for operator setup. SDK installation and real WinPE qualification remain pending.
 
-The Windows 11 x64 ISO has now been obtained directly from Microsoft's official download flow; another ISO download is not needed. The Mac's LAN IPv4 address and local model configuration are still required.
+The Windows 11 x64 ISO has been obtained directly from Microsoft's official download flow; another ISO download is not needed. The supplied Mac address is `192.168.4.42`. Local DeepSeek configuration passed a real JSON-object handshake; deployment and evidence-backed diagnosis remain pending.
 
 After ADK installation, run `python -m scripts.preflight` with the repository's Python 3.12 environment, then build and qualify actual WinPE. The four original VirtualBox VMs remain outside the allowlist.
 
@@ -40,4 +40,10 @@ VirtualBox identified it as Windows 11 x64 10.0.26300.9457, en-US, with Windows 
 
 VM `Resurrect-Demo-W11`, UUID `b85d0abe-ff97-4dfc-82f2-60445605444d`, now exists. Observed configuration: EFI, Secure Boot enabled, TPM v2_0, 6 GB RAM, two CPUs, NAT, and a new 80 GB SATA virtual disk. `var/demo-vm.json` is the provisioning receipt. The provisioner refuses an existing VM, directory, or receipt and validates Windows 11 media before creation.
 
-Unattended Pro installation was initiated using VirtualBox's installed implementation and Guest Additions. Its state is **installation started, completion unverified**. The generated local guest account is `resurrectlab`; its password and auxiliary installation files are stored in the access-restricted ignored `var/provision/` directory. Logs are redacted. Do not rerun unattended preparation after an uncertain result; inspect the live VM and `installation.json` first. No baseline snapshot or normal agent telemetry has yet been qualified.
+Unattended Pro installation completed using VirtualBox's installed implementation and Guest Additions. The actual guest reports build 26300.9457. BitLocker decryption completed, SFC reported no integrity violations, and DISM ScanHealth reported no component-store corruption. A powered-off protection snapshot was saved before WinPE testing; this is not the final qualified recovery baseline. The generated local guest account is `resurrectlab`; its password and auxiliary installation files are stored in the access-restricted ignored `var/provision/` directory. Logs are redacted. Do not rerun unattended preparation after an uncertain result; inspect the live VM and `installation.json` first. Normal telemetry to the Mac remains unqualified.
+
+## WinPE servicing investigation
+
+Host-side DISM mounting succeeds, but package inspection and installation fail with error 87 during PE-provider initialization. The same copied diagnostic WIM mounted inside actual WinPE successfully, and `/Get-Packages` succeeded. WinPE-WMI installation also succeeded there. This narrows the observed failure to the host servicing path; it does not establish its underlying cause. The remaining required components, full recovery-agent startup, trusted source servicing, and repeatable boot switching must still pass. Logs are retained on the guest under `C:\ResurrectQualification\` and screenshots under local `var/provision/`.
+
+The native runtime JSON and the successful mount, package-query, and WMI-installation logs were subsequently retrieved to `var/provision/` through real Windows Guest Additions. A live optical-media change was followed by a nonresponsive WinPE guest; its VBox log was retained before a cold restart. That restart, with two optical devices attached, booted Windows instead of WinPE. Neither live media switching nor repeatable UEFI recovery selection is qualified by these trials. Component installation follows Microsoft's [optional-component procedure](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-add-packages--optional-components-reference?view=windows-11); logs and successful runtime checks remain mandatory.
