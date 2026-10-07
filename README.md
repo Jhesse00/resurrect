@@ -8,6 +8,8 @@ The repository contains a real controller, Windows bridge, PowerShell endpoint, 
 
 ## Start here
 
+For a guided manual test on the current lab, start with [manual testing](docs/manual-testing.md). It separates checks available now from recovery tests requiring qualification.
+
 1. Read [setup](docs/setup.md) to obtain media, configure addresses, generate secrets, and start the components.
 2. Follow [lab qualification](docs/qualification.md) before allowing disk-changing operations.
 3. Run the [demo and acceptance procedure](docs/demo.md).
