@@ -4,7 +4,7 @@ Follow these stages in order. Commands labeled **host** run on the physical Wind
 
 ## 1. What you can test today
 
-The software is implemented, but the real recovery demo is **not yet qualified**. Windows has reached the desktop in the dedicated VM, real guest command access works, the disk is fully decrypted, and its disk/EFI identities have been captured. Baseline health checks and a verified snapshot remain pending. The ADK and WinPE add-on are installed, but WinPE image servicing currently fails with DISM error 87; image boot/runtime qualification remains pending.
+The software is implemented, but the real recovery demo is **not yet qualified**. Windows has reached the desktop in the dedicated VM, real guest command access works, the disk is fully decrypted, and its disk/EFI identities have been captured. SFC and DISM baseline health checks passed; a powered-off protection snapshot named `Windows-healthy-pre-WinPE` is saved. The final qualified baseline still needs boot switching and real telemetry. The ADK and WinPE add-on are installed, but WinPE image servicing currently fails with DISM error 87; image boot/runtime qualification remains pending.
 
 Already available on the host:
 
