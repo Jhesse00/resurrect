@@ -1,13 +1,23 @@
 # Elevated Deployment and Imaging Tools PowerShell. Never downloads or redistributes Microsoft media.
 param([Parameter(Mandatory)][string]$PythonRuntime,
-      [Parameter(Mandatory)][string]$RecoveryConfig,
-      [Parameter(Mandatory)][string]$CaCertificate,
-      [Parameter(Mandatory)][string]$RepairWim,
+      [string]$RecoveryConfig,
+      [string]$CaCertificate,
+      [string]$RepairWim,
       [Parameter(Mandatory)][string]$WorkDirectory,
       [Parameter(Mandatory)][string]$OutputIso,
       [string]$ClientCertificate,
-      [string]$ClientPrivateKey)
+      [string]$ClientPrivateKey,
+      [switch]$RuntimeProbeOnly)
 $ErrorActionPreference='Stop'
+$WorkDirectory=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkDirectory)
+$OutputIso=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputIso)
+if ($RuntimeProbeOnly) {
+    if ($RecoveryConfig -or $CaCertificate -or $RepairWim -or $ClientCertificate -or $ClientPrivateKey) {
+        throw 'Runtime probe image accepts no credentials or repair source; build the full recovery image separately'
+    }
+} elseif (-not $RecoveryConfig -or -not $CaCertificate -or -not $RepairWim) {
+    throw 'Full recovery image requires RecoveryConfig, CaCertificate and RepairWim'
+}
 $repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $adk='C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit'
 $pe=Join-Path $adk 'Windows Preinstallation Environment'
@@ -16,25 +26,35 @@ $copyPe=Join-Path $pe 'copype.cmd'
 $oc=Join-Path $pe 'amd64\WinPE_OCs'
 $oscdimg=Join-Path $tools 'amd64\Oscdimg\oscdimg.exe'
 $efi=Join-Path $tools 'amd64\Oscdimg\efisys_noprompt.bin'
+$dism=Join-Path $tools 'amd64\DISM\dism.exe'
+# copype consumes these vendor variables; use the installed x64 toolchain explicitly.
+$env:WinPERoot=$pe
+$env:OSCDImgRoot=Join-Path $tools 'amd64\Oscdimg'
+$env:DISMRoot=Join-Path $tools 'amd64\DISM'
 if (-not (Test-Path -LiteralPath $efi)) { throw 'No qualified no-prompt EFI boot image found; install compatible ADK' }
-foreach ($required in @($copyPe,$oscdimg,(Join-Path $PythonRuntime 'python.exe'),(Join-Path $PythonRuntime 'python312._pth'),$RecoveryConfig,$CaCertificate,$RepairWim)) {
+$requiredPaths=@($copyPe,$oscdimg,$dism,(Join-Path $PythonRuntime 'python.exe'),(Join-Path $PythonRuntime 'python312._pth'))
+if (-not $RuntimeProbeOnly) { $requiredPaths+=@($RecoveryConfig,$CaCertificate,$RepairWim) }
+foreach ($required in $requiredPaths) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Prerequisite missing: $required" }
 }
 if (Test-Path -LiteralPath $WorkDirectory) { throw 'Use a new WinPE work directory; existing paths are never deleted' }
+if (Test-Path -LiteralPath $OutputIso) { throw 'Output ISO already exists; existing media is never overwritten' }
 & $copyPe amd64 $WorkDirectory
 if ($LASTEXITCODE -ne 0) { throw 'copype failed; use an ADK deployment-tools environment' }
 $mount=Join-Path $WorkDirectory 'mount'
 $wim=Join-Path $WorkDirectory 'media\sources\boot.wim'
-& dism.exe /Mount-Image "/ImageFile:$wim" /Index:1 "/MountDir:$mount"
+& $dism /Mount-Image "/ImageFile:$wim" /Index:1 "/MountDir:$mount"
 if ($LASTEXITCODE -ne 0) { throw 'WinPE mount failed' }
 $success=$false
 try {
-    foreach ($component in @('WinPE-WMI','WinPE-NetFX','WinPE-Scripting','WinPE-PowerShell','WinPE-StorageWMI','WinPE-DismCmdlets','WinPE-SecureStartup')) {
-        & dism.exe "/Image:$mount" /Add-Package "/PackagePath:$(Join-Path $oc "$component.cab")"
+    $components=@('WinPE-WMI','WinPE-NetFX','WinPE-Scripting','WinPE-PowerShell','WinPE-StorageWMI','WinPE-DismCmdlets','WinPE-SecureStartup')
+    if ($RuntimeProbeOnly) { $components=@() }
+    foreach ($component in $components) {
+        & $dism "/Image:$mount" /Add-Package "/PackagePath:$(Join-Path $oc "$component.cab")"
         if ($LASTEXITCODE -ne 0) { throw "Cannot install $component" }
         $language=Join-Path $oc "en-us\${component}_en-us.cab"
         if (Test-Path -LiteralPath $language) {
-            & dism.exe "/Image:$mount" /Add-Package "/PackagePath:$language"
+            & $dism "/Image:$mount" /Add-Package "/PackagePath:$language"
             if ($LASTEXITCODE -ne 0) { throw "Cannot install $component language component" }
         }
     }
@@ -43,8 +63,10 @@ try {
     Copy-Item -LiteralPath (Join-Path $repo 'shared'),(Join-Path $repo 'recovery_agent'),(Join-Path $repo 'bridge') -Destination $target -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'scripts\fault_lab.py') -Destination (Join-Path $target 'fault_lab.py')
     Copy-Item -LiteralPath $PythonRuntime -Destination (Join-Path $target 'python') -Recurse
-    Copy-Item -LiteralPath $RecoveryConfig -Destination (Join-Path $target 'recovery.json')
-    Copy-Item -LiteralPath $CaCertificate -Destination (Join-Path $target 'ca.pem')
+    if (-not $RuntimeProbeOnly) {
+        Copy-Item -LiteralPath $RecoveryConfig -Destination (Join-Path $target 'recovery.json')
+        Copy-Item -LiteralPath $CaCertificate -Destination (Join-Path $target 'ca.pem')
+    }
     if ($ClientCertificate -or $ClientPrivateKey) {
         if (-not $ClientCertificate -or -not $ClientPrivateKey) { throw 'mTLS needs both client certificate and private key' }
         Copy-Item -LiteralPath $ClientCertificate -Destination (Join-Path $target 'client.pem')
@@ -58,6 +80,14 @@ try {
     $runtimeEvidence=& (Join-Path $target 'python\python.exe') -m recovery_agent.runtime
     if ($LASTEXITCODE -ne 0) { throw 'Embedded runtime/dependency packaging failed; WinPE image will not be committed' }
     $runtimeEvidence | Set-Content -LiteralPath (Join-Path $WorkDirectory 'runtime-packaging.json') -Encoding UTF8
+    if ($RuntimeProbeOnly) {
+        # This image neither polls the bridge nor offers recovery operations.
+        @('wpeinit','cd /d X:\Resurrect',
+          'X:\Resurrect\python\python.exe -m recovery_agent.runtime > X:\Resurrect\logs\runtime-probe.json 2>&1',
+          'if errorlevel 1 (echo RESURRECT WINPE RUNTIME FAIL) else (echo RESURRECT WINPE RUNTIME PASS)',
+          'type X:\Resurrect\logs\runtime-probe.json') |
+            Set-Content -LiteralPath (Join-Path $mount 'Windows\System32\startnet.cmd') -Encoding ASCII
+    } else {
     $config=Get-Content -LiteralPath (Join-Path $target 'recovery.json') -Raw | ConvertFrom-Json
     $config.ca_file='X:\Resurrect\ca.pem'
     if ($ClientCertificate) {
@@ -75,12 +105,13 @@ try {
     @('wpeinit','cd /d X:\Resurrect','set RESURRECT_RECOVERY_CONFIG=X:\Resurrect\recovery.json',
       'X:\Resurrect\python\python.exe -m recovery_agent.main >> X:\Resurrect\logs\startup.log 2>&1') |
         Set-Content -LiteralPath (Join-Path $mount 'Windows\System32\startnet.cmd') -Encoding ASCII
+    }
     $success=$true
 } finally {
     if ($success) {
-        & dism.exe /Unmount-Image "/MountDir:$mount" /Commit
+        & $dism /Unmount-Image "/MountDir:$mount" /Commit
     } else {
-        & dism.exe /Unmount-Image "/MountDir:$mount" /Discard
+        & $dism /Unmount-Image "/MountDir:$mount" /Discard
     }
     if ($LASTEXITCODE -ne 0) { throw 'WinPE unmount failed; recover the DISM mount before rebuilding' }
 }

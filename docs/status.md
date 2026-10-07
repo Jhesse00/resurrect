@@ -36,7 +36,7 @@ The official Windows 11 x64 English ISO for build 26300.9457 was downloaded thro
 | Gate | Status |
 | --- | --- |
 | Dedicated Windows 11 installation and powered-off baseline | SFC and DISM baseline checks passed; protective powered-off snapshot saved; final boot-switching/telemetry qualification pending |
-| ADK/WinPE image and embedded Python runtime | SDK/add-on installed; image servicing fails with error 87; actual runtime pending |
+| ADK/WinPE image and embedded Python runtime | Actual stock WinPE Python probe passed; full image optional-component servicing remains blocked on host error 87 |
 | Real Mac controller communication | Address and local configuration supplied; Mac deployment/communication pending |
 | Model API request | Real DeepSeek structured handshake passed; evidence-backed diagnosis acceptance pending |
 | Windows service deployment under VBox-owning account | Not yet run |
@@ -48,6 +48,8 @@ The official Windows 11 x64 English ISO for build 26300.9457 was downloaded thro
 
 No real recovery acceptance run or production-ready release is claimed. The next work is provisioning and qualification using setup.md, followed by the three-case acceptance run.
 
-The guest baseline checks subsequently completed: SFC reported no integrity violations and DISM ScanHealth reported no component-store corruption. The VM shut down normally and a real powered-off protection snapshot was saved as `4fc13585-20de-4af7-b1b2-ab9201479beb` (`Windows-healthy-pre-WinPE`). This snapshot is a lab protection point, not the final qualified recovery baseline. The short-path WinPE servicing test also returned error 87. Copies of the vendor WinPE hives parse with the offline Python reader, but native hive-load diagnostics fail on this host; the exact cause remains unproven. A separate stock-WinPE/Python diagnostic build is pending elevation. It cannot replace required components or full recovery qualification.
+The guest baseline checks subsequently completed: SFC reported no integrity violations and DISM ScanHealth reported no component-store corruption. The VM shut down normally and a real powered-off protection snapshot was saved as `4fc13585-20de-4af7-b1b2-ab9201479beb` (`Windows-healthy-pre-WinPE`). This snapshot is a lab protection point, not the final qualified recovery baseline. The short-path WinPE servicing test also returned error 87. Copies of the vendor WinPE hives parse with the offline Python reader, but native hive-load diagnostics fail on this host; the exact cause remains unproven.
+
+The separate stock WinPE diagnostic image was built and booted in the dedicated VM. Its SHA256 is `3c5724444365777325d6c6a06fb881a4274265164dc3ff337ee1c92440cb6205`. The actual embedded Python probe passed with scope `WINPE_RUNTIME`: native imports, typed contracts, Ed25519, SQLite, and TLS context initialization. Screenshots are retained under ignored `var/provision/`. Diskpart reported the expected GPT disk GUID `cf9db46c-52a6-40bb-b976-66690f33e756`; the probe JSON was copied from RAM to `C:\ResurrectQualification\runtime-probe.json` on that observed disk. This credential-free diagnostic image has no recovery-agent startup, required optional components, or trusted repair source. It proves runtime compatibility only. Full image servicing, authenticated agent polling, and offline repair remain unqualified.
 
 The earlier ADK offline layout ended with a native downloader payload-fetch failure, and an additional download command was rejected by automatic approval review (`blocked by policy`; no further reason returned). Subsequent user-authorized installation through the staged local installers succeeded. WinPE image servicing and acceptance are still pending; see lab-preparation.md for earlier evidence.
