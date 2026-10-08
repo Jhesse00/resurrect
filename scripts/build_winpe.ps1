@@ -7,16 +7,24 @@ param([Parameter(Mandatory)][string]$PythonRuntime,
       [Parameter(Mandatory)][string]$OutputIso,
       [string]$ClientCertificate,
       [string]$ClientPrivateKey,
+      [string]$ServicedBaseWim,
+      [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ServicedBaseSha256,
       [switch]$RuntimeProbeOnly)
 $ErrorActionPreference='Stop'
 $WorkDirectory=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkDirectory)
 $OutputIso=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputIso)
 if ($RuntimeProbeOnly) {
-    if ($RecoveryConfig -or $CaCertificate -or $RepairWim -or $ClientCertificate -or $ClientPrivateKey) {
+    if ($RecoveryConfig -or $CaCertificate -or $RepairWim -or $ClientCertificate -or $ClientPrivateKey -or $ServicedBaseWim -or $ServicedBaseSha256) {
         throw 'Runtime probe image accepts no credentials or repair source; build the full recovery image separately'
     }
 } elseif (-not $RecoveryConfig -or -not $CaCertificate -or -not $RepairWim) {
     throw 'Full recovery image requires RecoveryConfig, CaCertificate and RepairWim'
+}
+if ([bool]$ServicedBaseWim -ne [bool]$ServicedBaseSha256) { throw 'Pre-serviced base requires both a WIM and its observed SHA256' }
+if ($ServicedBaseWim) {
+    if ((Get-FileHash -LiteralPath $ServicedBaseWim -Algorithm SHA256).Hash -ne $ServicedBaseSha256) {
+        throw 'Pre-serviced base WIM hash mismatch'
+    }
 }
 $repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $adk='C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit'
@@ -43,6 +51,7 @@ if (Test-Path -LiteralPath $OutputIso) { throw 'Output ISO already exists; exist
 if ($LASTEXITCODE -ne 0) { throw 'copype failed; use an ADK deployment-tools environment' }
 $mount=Join-Path $WorkDirectory 'mount'
 $wim=Join-Path $WorkDirectory 'media\sources\boot.wim'
+if ($ServicedBaseWim) { Copy-Item -LiteralPath $ServicedBaseWim -Destination $wim -Force }
 & $dism /Mount-Image "/ImageFile:$wim" /Index:1 "/MountDir:$mount"
 if ($LASTEXITCODE -ne 0) { throw 'WinPE mount failed' }
 $success=$false
@@ -50,6 +59,14 @@ try {
     $components=@('WinPE-WMI','WinPE-NetFX','WinPE-Scripting','WinPE-PowerShell','WinPE-StorageWMI','WinPE-DismCmdlets','WinPE-SecureStartup')
     if ($RuntimeProbeOnly) { $components=@() }
     foreach ($component in $components) {
+        if ($ServicedBaseWim) {
+            # Bootstrap input only: actual WinPE startup and disk tools still require qualification.
+            $packages=Join-Path $mount 'Windows\servicing\Packages'
+            foreach ($identity in @("${component}-Package~*~amd64~~*.mum", "${component}-Package~*~amd64~en-US~*.mum")) {
+                if (-not (Get-ChildItem -LiteralPath $packages -Filter $identity -File)) { throw "Pre-serviced image lacks $component package artifacts" }
+            }
+            continue
+        }
         & $dism "/Image:$mount" /Add-Package "/PackagePath:$(Join-Path $oc "$component.cab")"
         if ($LASTEXITCODE -ne 0) { throw "Cannot install $component" }
         $language=Join-Path $oc "en-us\${component}_en-us.cab"
@@ -59,6 +76,17 @@ try {
         }
     }
     $target=Join-Path $mount 'Resurrect'
+    if (Test-Path -LiteralPath $target) {
+        $resolvedTarget=(Resolve-Path -LiteralPath $target).Path
+        $resolvedMount=(Resolve-Path -LiteralPath $mount).Path
+        if ($resolvedTarget -ne (Join-Path $resolvedMount 'Resurrect') -or ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Refusing to replace packaged files outside the mounted image'
+        }
+        if (Get-ChildItem -LiteralPath $resolvedTarget -Recurse -Force -Attributes ReparsePoint) {
+            throw 'Refusing to replace packaged files containing reparse points'
+        }
+        Remove-Item -LiteralPath $resolvedTarget -Recurse -Force
+    }
     New-Item -ItemType Directory -Path $target | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo 'shared'),(Join-Path $repo 'recovery_agent'),(Join-Path $repo 'bridge') -Destination $target -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'scripts\fault_lab.py') -Destination (Join-Path $target 'fault_lab.py')

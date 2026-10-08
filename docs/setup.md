@@ -77,6 +77,8 @@ Set `repair_wim_index` in `recovery.json`, then run `scripts/build_winpe.ps1` el
 
 The resulting ISO contains the recovery credential and must be protected as a credential-bearing artifact. It is not committed or distributed publicly.
 
+If host DISM cannot initialize the stock image, retain installation and commit logs from servicing a copied base inside actual WinPE. Supply that WIM to the builder with `-ServicedBaseWim` and its mandatory observed `-ServicedBaseSha256`. The builder checks the hash and required component/language package artifacts, then packages fresh application files. This does not bypass qualification: verify installed components, authenticated agent startup, disk inspection, and trusted-source servicing on the finished ISO. Protect the work directory and ISO because both contain credentials.
+
 Continue with [qualification](qualification.md). Building an ISO does not prove it boots or repairs Windows.
 
 ## Enable mTLS after initial qualification
