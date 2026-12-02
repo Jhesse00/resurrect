@@ -85,8 +85,12 @@ try {
         if ($resolvedTarget -ne (Join-Path $resolvedMount 'Resurrect') -or ((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Refusing to replace packaged files outside the mounted image'
         }
-        if (Get-ChildItem -LiteralPath $resolvedTarget -Recurse -Force -Attributes ReparsePoint) {
-            throw 'Refusing to replace packaged files containing reparse points'
+        # ponytail: DISM-mounted files carry IO_REPARSE_TAG_WIM (0x80000008). Only name-surrogate tags (symlink, junction, mount point) can redirect the delete outside the image. One fsutil call per item is slow on ~1k files; switch to DeviceIoControl if build time matters.
+        foreach ($item in (Get-ChildItem -LiteralPath $resolvedTarget -Recurse -Force -Attributes ReparsePoint)) {
+            $tag=(& fsutil reparsepoint query $item.FullName) | Select-String 'Reparse Tag Value\s*:\s*0x([0-9a-fA-F]+)' | Select-Object -First 1
+            if (-not $tag -or ([Convert]::ToUInt32($tag.Matches[0].Groups[1].Value,16) -band 0x20000000)) {
+                throw "Refusing to replace packaged files containing link reparse points: $($item.FullName)"
+            }
         }
         Remove-Item -LiteralPath $resolvedTarget -Recurse -Force
     }
