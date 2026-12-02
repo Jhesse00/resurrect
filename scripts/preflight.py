@@ -9,12 +9,22 @@ from pathlib import Path
 from bridge.hypervisor.virtualbox import default_executable
 
 
+def kits_root() -> Path:
+    # ADK records its real root in KitsRoot10 (same lookup as ADK's DandISetEnv.bat).
+    try:
+        import winreg
+
+        key = r"SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key) as k:
+            return Path(winreg.QueryValueEx(k, "KitsRoot10")[0])
+    except (ImportError, OSError):
+        pass
+    return Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"), "Windows Kits/10")
+
+
 def main():
     vbox = default_executable()
-    adk = Path(
-        os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"),
-        "Windows Kits/10/Assessment and Deployment Kit",
-    )
+    adk = kits_root() / "Assessment and Deployment Kit"
     result = {
         "python": platform.python_version(),
         "python_312": sys.version_info[:2] == (3, 12),

@@ -27,7 +27,10 @@ if ($ServicedBaseWim) {
     }
 }
 $repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$adk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Assessment and Deployment Kit'
+# ADK records its real root in KitsRoot10 (same lookup as ADK's DandISetEnv.bat).
+$kits=(Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+if (-not $kits) { $kits=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10' }
+$adk=Join-Path $kits 'Assessment and Deployment Kit'
 $pe=Join-Path $adk 'Windows Preinstallation Environment'
 $tools=Join-Path $adk 'Deployment Tools'
 $copyPe=Join-Path $pe 'copype.cmd'
