@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 import type { components } from "./api";
 import { canDecide } from "./review";
+import { approvalStatus, filterSort } from "./queue";
 
 type Profile = components["schemas"]["Profile"];
 type Device = components["schemas"]["DeviceView"];
@@ -121,6 +122,20 @@ function ArtifactLinks({ detail }: { detail: Detail }) {
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [view, setView] = useState("Devices");
+  const [collapsed, setCollapsed] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const [query, setQuery] = useState("");
+  const [deviceSort, setDeviceSort] = useState("name");
+  const [deviceDirection, setDeviceDirection] = useState<"asc" | "desc">("asc");
+  const [incidentSort, setIncidentSort] = useState("opened");
+  const [incidentDirection, setIncidentDirection] = useState<"asc" | "desc">(
+    "desc",
+  );
+  const [queueTab, setQueueTab] = useState<"pending" | "decided" | "expired">(
+    "pending",
+  );
+  const queueList = useRef<HTMLDivElement>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -262,6 +277,9 @@ function App() {
     if (!review) return;
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.showModal();
+    dialog.current
+      ?.querySelector<HTMLButtonElement>(".modal-actions button")
+      ?.focus();
     return () => {
       dialog.current?.close();
       previous?.focus();
@@ -344,11 +362,13 @@ function App() {
                 required
               />
             </label>
-            {error && (
-              <div role="alert" className="error">
-                {error}
-              </div>
-            )}
+            <div className="login-status">
+              {error && (
+                <div role="alert" className="error">
+                  {error}
+                </div>
+              )}
+            </div>
             <button disabled={busy}>Sign in</button>
           </form>
           <small>
@@ -360,9 +380,92 @@ function App() {
     );
 
   const currentDevice = devices.find((d) => d.id === selected);
-  const pending = approvals.filter(
-    (a) => !a.decision && a.expires_at > Date.now() / 1000,
+  const now = Date.now() / 1000;
+  const pending = approvals.filter((a) => approvalStatus(a, now) === "pending");
+  const queueCounts = {
+    pending: pending.length,
+    decided: approvals.filter((a) => approvalStatus(a, now) === "decided")
+      .length,
+    expired: approvals.filter((a) => approvalStatus(a, now) === "expired")
+      .length,
+  };
+  const deviceName = (id: string) =>
+    devices.find((d) => d.id === id)?.profile.name ?? id;
+  const visibleDevices = filterSort(
+    devices,
+    query,
+    (d) =>
+      `${d.profile.name} ${d.id} ${d.profile.vm_id} ${d.state} ${d.profile.windows_build} ${d.profile.qualified ? "qualified" : "pending qualification"}`,
+    (d) =>
+      deviceSort === "name"
+        ? d.profile.name
+        : deviceSort === "state"
+          ? d.state
+          : deviceSort === "qualification"
+            ? Number(d.profile.qualified)
+            : deviceSort === "build"
+              ? d.profile.windows_build
+              : d.last_seen,
+    deviceDirection,
   );
+  const visibleIncidents = filterSort(
+    incidents,
+    query,
+    (i) => `${i.id} ${deviceName(i.device_id)} ${i.stage} ${i.outcome ?? ""}`,
+    (i) =>
+      incidentSort === "device"
+        ? deviceName(i.device_id)
+        : incidentSort === "stage"
+          ? i.outcome || i.stage
+          : incidentSort === "verification"
+            ? i.verify_count
+            : i.opened_at,
+    incidentDirection,
+  );
+  const visibleApprovals = approvals.filter(
+    (a) =>
+      approvalStatus(a, now) === queueTab &&
+      `${a.plan.tool} ${a.plan.explanation} ${a.incident_id} ${deviceName(incidents.find((i) => i.id === a.incident_id)?.device_id ?? "")}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const sortHeader = (
+    label: string,
+    key: string,
+    kind: "device" | "incident",
+  ) => {
+    const active = (kind === "device" ? deviceSort : incidentSort) === key;
+    const direction = kind === "device" ? deviceDirection : incidentDirection;
+    return (
+      <th
+        aria-sort={
+          active ? (direction === "asc" ? "ascending" : "descending") : "none"
+        }
+      >
+        <button
+          className="sort-button"
+          onClick={() => {
+            if (kind === "device") {
+              setDeviceSort(key);
+              setDeviceDirection(
+                active && direction === "asc" ? "desc" : "asc",
+              );
+            } else {
+              setIncidentSort(key);
+              setIncidentDirection(
+                active && direction === "asc" ? "desc" : "asc",
+              );
+            }
+          }}
+        >
+          {label}
+          <span aria-hidden="true">
+            {active ? (direction === "asc" ? "↑" : "↓") : "↕"}
+          </span>
+        </button>
+      </th>
+    );
+  };
   const canApprove = user.role === "administrator" || user.role === "operator";
   const currentDetail = detail?.incident.id === incidentId ? detail : null;
   const reviewReady =
@@ -374,67 +477,116 @@ function App() {
       Date.now() / 1000,
       connected && !detailError && Date.now() - detailAt < 10000,
     );
-  return (
-    <div className="shell">
-      <aside>
-        <div className="wordmark">Resurrect</div>
-        <nav aria-label="Main navigation">
-          {["Devices", "Incidents", "Approvals", "Audit history"].map(
-            (item) => (
-              <button
-                key={item}
-                className={view === item ? "active" : ""}
-                aria-current={view === item ? "page" : undefined}
-                onClick={() => {
-                  setView(item);
-                  setSelected(null);
-                }}
-              >
-                {item}
-                {item === "Approvals" && pending.length > 0 && (
-                  <b>{pending.length}</b>
-                )}
-              </button>
-            ),
-          )}
-        </nav>
-        <div className="sidebar-foot">
-          {connected ? "Polling every 3 seconds" : "Updates unavailable"}
-          <small>
-            {user.username} · {user.role}
-          </small>
-          <button
-            className="text-button"
-            onClick={() =>
-              act(async () => {
-                await api("/api/session", { method: "DELETE" });
-                sessionRevision.current += 1;
-                setUser(null);
-                setEvents([]);
-                setDevices([]);
-                setIncidents([]);
-                setApprovals([]);
-                setDetail(null);
-                setReview(null);
-                setDiscovered([]);
-                setDiscoveryLoaded(false);
+  const sidebarContent = (
+    <>
+      <div className="wordmark">Resurrect</div>
+      <nav aria-label="Main navigation">
+        {["Devices", "Incidents", "Approvals", "Events", "Qualification"].map(
+          (item) => (
+            <button
+              key={item}
+              aria-label={item}
+              title={item}
+              className={view === item ? "active" : ""}
+              aria-current={view === item ? "page" : undefined}
+              onClick={() => {
+                setView(item);
+                setQuery("");
+                drawer.current?.close();
                 setSelected(null);
-                setIncidentId(null);
-                setUpdatedAt(0);
-                setConnected(false);
-                cursor.current = 0;
-              })
-            }
-          >
-            Sign out
-          </button>
-        </div>
-      </aside>
+              }}
+            >
+              <span className="nav-code" aria-hidden="true">
+                {item.slice(0, 2)}
+              </span>
+              <span className="nav-label">{item}</span>
+              {item === "Approvals" && pending.length > 0 && (
+                <b>{pending.length}</b>
+              )}
+            </button>
+          ),
+        )}
+      </nav>
+      <div className="sidebar-foot">
+        {connected ? "Polling every 3 seconds" : "Updates unavailable"}
+        <small>
+          {user.username} · {user.role}
+        </small>
+        <button
+          className="text-button"
+          onClick={() =>
+            act(async () => {
+              await api("/api/session", { method: "DELETE" });
+              sessionRevision.current += 1;
+              setUser(null);
+              setEvents([]);
+              setDevices([]);
+              setIncidents([]);
+              setApprovals([]);
+              setDetail(null);
+              setReview(null);
+              setDiscovered([]);
+              setDiscoveryLoaded(false);
+              setSelected(null);
+              setIncidentId(null);
+              setUpdatedAt(0);
+              setConnected(false);
+              cursor.current = 0;
+            })
+          }
+        >
+          Sign out
+        </button>
+      </div>
+    </>
+  );
+  return (
+    <div className={`shell ${collapsed ? "is-collapsed" : ""}`}>
+      <aside className="desktop-sidebar">{sidebarContent}</aside>
+      <dialog
+        id="navigation-drawer"
+        ref={drawer}
+        className="nav-drawer"
+        aria-label="Navigation"
+        onClose={() => menuButton.current?.focus()}
+      >
+        <button
+          autoFocus
+          className="secondary drawer-close"
+          onClick={() => drawer.current?.close()}
+        >
+          Close navigation
+        </button>
+        {sidebarContent}
+      </dialog>
       <main>
-        <header>
-          <div>
+        <header className="page-header">
+          <button
+            ref={menuButton}
+            className="secondary menu-button"
+            aria-label="Toggle navigation"
+            aria-controls="navigation-drawer"
+            onClick={() => {
+              if (window.matchMedia("(max-width: 900px)").matches)
+                drawer.current?.showModal();
+              else setCollapsed(!collapsed);
+            }}
+          >
+            ☰
+          </button>
+          <div className="page-title">
             <h1>{currentDevice ? currentDevice.profile.name : view}</h1>
           </div>
+          <label className="header-search">
+            Filter {view.toLowerCase()}
+            <input
+              type="search"
+              disabled={!!currentDevice}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Name, ID or status"
+            />
+          </label>
           <button
             className="secondary"
             disabled={busy}
@@ -443,27 +595,33 @@ function App() {
             Refresh data
           </button>
         </header>
-        <div className="sync-status" role="status">
-          {updatedAt
-            ? `${connected ? "Polling every 3 seconds" : "Updates unavailable; displayed data is stale"} · Last sync ${time(updatedAt / 1000)}`
-            : syncError
-              ? "No data loaded. Retry with Refresh data."
-              : "Loading controller data…"}
-        </div>
-        {syncError && (
-          <p className="error" role="alert">
-            Controller sync failed: {syncError}
-          </p>
-        )}
-        {error && (
-          <div className="error" role="alert">
-            {error}
+        <div className="status-region">
+          <div className="sync-status" role="status">
+            {updatedAt
+              ? `${connected ? "Polling every 3 seconds" : "Updates unavailable; displayed data is stale"} · Last sync ${time(updatedAt / 1000)}`
+              : syncError
+                ? "No data loaded. Retry with Refresh data."
+                : "Loading controller data…"}
           </div>
-        )}
-        {view === "Devices" && !currentDevice && (
+          {syncError && (
+            <p className="error" role="alert">
+              Controller sync failed: {syncError}
+            </p>
+          )}
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
+        {(view === "Devices" || view === "Qualification") && !currentDevice && (
           <>
             <div className="section-heading">
-              <h2>Monitored systems</h2>
+              <h2>
+                {view === "Qualification"
+                  ? "Host qualification"
+                  : "Monitored systems"}
+              </h2>
               {canApprove && (
                 <button
                   className="secondary"
@@ -486,20 +644,31 @@ function App() {
                 </button>
               )}
             </div>
-            <div className="table-wrap">
+            {view === "Qualification" && (
+              <p className="notice">
+                Seal qualification evidence on the host, restart the bridge,
+                then discover again to synchronize. Recovery stays blocked until
+                qualified.
+              </p>
+            )}
+            <p className="table-count">
+              {visibleDevices.length} of {devices.length} devices · Filter and
+              sort apply to loaded records only.
+            </p>
+            <div className="table-wrap data-table">
               <table>
                 <thead>
                   <tr>
-                    <th>Device</th>
-                    <th>State</th>
-                    <th>Qualification</th>
-                    <th>Windows build</th>
-                    <th>Last heartbeat</th>
+                    {sortHeader("Device", "name", "device")}
+                    {sortHeader("State", "state", "device")}
+                    {sortHeader("Qualification", "qualification", "device")}
+                    {sortHeader("Windows build", "build", "device")}
+                    {sortHeader("Last heartbeat", "seen", "device")}
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {devices.map((d) => (
+                  {visibleDevices.map((d) => (
                     <tr key={d.id}>
                       <td>
                         <strong>{d.profile.name}</strong>
@@ -531,6 +700,12 @@ function App() {
                   ))}
                 </tbody>
               </table>
+              {!!devices.length && !visibleDevices.length && (
+                <p className="empty">
+                  No devices match this filter. Clear the header filter to show
+                  all loaded devices.
+                </p>
+              )}
               {!devices.length && (
                 <div className="empty">
                   <h3>No devices enrolled</h3>
@@ -656,57 +831,63 @@ function App() {
                 telemetry. Raw signatures are not exposed by this API. Latest
                 100 records.
               </p>
-              {heartbeatError && (
-                <p className="error" role="alert">
-                  Heartbeat fetch failed: {heartbeatError}. Previously loaded
-                  records may be stale.
-                </p>
-              )}
-              {heartbeats === null ? (
-                <p role="status">
-                  {heartbeatError
-                    ? "Heartbeat data unavailable."
-                    : "Loading heartbeats…"}
-                </p>
-              ) : heartbeats.length ? (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Received</th>
-                        <th>Sequence / boot</th>
-                        <th>Agent / uptime</th>
-                        <th>Health checks</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {heartbeats.map((h) => (
-                        <tr key={h.id}>
-                          <td>{time(h.received_at)}</td>
-                          <td>
-                            {h.payload.sequence}
-                            <small>{h.payload.boot_id}</small>
-                          </td>
-                          <td>
-                            {h.payload.agent_version}
-                            <small>
-                              {Math.round(h.payload.uptime_seconds)} seconds
-                            </small>
-                          </td>
-                          <td>
-                            <details>
-                              <summary>Health payload</summary>
-                              <Json value={h.payload.health} />
-                            </details>
-                          </td>
+              <div
+                className="heartbeat-region"
+                tabIndex={0}
+                aria-label="Heartbeat records"
+              >
+                {heartbeatError && (
+                  <p className="error" role="alert">
+                    Heartbeat fetch failed: {heartbeatError}. Previously loaded
+                    records may be stale.
+                  </p>
+                )}
+                {heartbeats === null ? (
+                  <p role="status">
+                    {heartbeatError
+                      ? "Heartbeat data unavailable."
+                      : "Loading heartbeats…"}
+                  </p>
+                ) : heartbeats.length ? (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Received</th>
+                          <th>Sequence / boot</th>
+                          <th>Agent / uptime</th>
+                          <th>Health checks</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="empty">No telemetry received.</p>
-              )}
+                      </thead>
+                      <tbody>
+                        {heartbeats.map((h) => (
+                          <tr key={h.id}>
+                            <td>{time(h.received_at)}</td>
+                            <td>
+                              {h.payload.sequence}
+                              <small>{h.payload.boot_id}</small>
+                            </td>
+                            <td>
+                              {h.payload.agent_version}
+                              <small>
+                                {Math.round(h.payload.uptime_seconds)} seconds
+                              </small>
+                            </td>
+                            <td>
+                              <details>
+                                <summary>Health payload</summary>
+                                <Json value={h.payload.health} />
+                              </details>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="empty">No telemetry received.</p>
+                )}
+              </div>
             </section>
           </>
         )}
@@ -736,18 +917,18 @@ function App() {
               </label>
               <button className="secondary">Open incident</button>
             </form>
-            <div className="table-wrap">
+            <div className="table-wrap data-table">
               <table>
                 <thead>
                   <tr>
-                    <th>Incident / device</th>
-                    <th>Stage / outcome</th>
-                    <th>Opened</th>
-                    <th>Verification</th>
+                    {sortHeader("Incident / device", "device", "incident")}
+                    {sortHeader("Stage / outcome", "stage", "incident")}
+                    {sortHeader("Opened", "opened", "incident")}
+                    {sortHeader("Verification", "verification", "incident")}
                   </tr>
                 </thead>
                 <tbody>
-                  {incidents.map((i) => (
+                  {visibleIncidents.map((i) => (
                     <tr
                       key={i.id}
                       className={incidentId === i.id ? "selected" : ""}
@@ -772,6 +953,9 @@ function App() {
                   ))}
                 </tbody>
               </table>
+              {!!incidents.length && !visibleIncidents.length && (
+                <p className="empty">No incidents match this filter.</p>
+              )}
               {!incidents.length && (
                 <p className="empty">
                   {updatedAt
@@ -781,7 +965,11 @@ function App() {
               )}
             </div>
             {incidentId && (
-              <section className="panel">
+              <section
+                className="panel evidence-panel"
+                aria-label="Incident detail"
+                tabIndex={0}
+              >
                 <h2>Incident {incidentId}</h2>
                 {detailError && (
                   <p className="error" role="alert">
@@ -957,47 +1145,104 @@ function App() {
               Humans approve recovery boot and repair separately. The model
               proposes; it never authorizes execution.
             </p>
-            {approvals.map((a) => (
-              <section className="panel" key={a.id}>
-                <div className="section-heading">
-                  <h2>{a.plan.tool.replaceAll("_", " ")}</h2>
-                  <Badge
-                    state={
-                      a.decision ||
-                      (a.expires_at < Date.now() / 1000
-                        ? "EXPIRED"
-                        : "AWAITING_APPROVAL")
-                    }
-                  />
-                </div>
-                <p>{a.plan.explanation}</p>
-                <p className="muted">
-                  Incident {short(a.incident_id)} · Expires {time(a.expires_at)}{" "}
-                  · Evidence revision {a.plan.evidence_revision}
+            <div
+              className="queue-tabs"
+              role="group"
+              aria-label="Approval status"
+            >
+              {(["pending", "decided", "expired"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  className={queueTab === tab ? "active" : ""}
+                  aria-pressed={queueTab === tab}
+                  onClick={() => setQueueTab(tab)}
+                >
+                  {tab[0].toUpperCase() + tab.slice(1)}{" "}
+                  <b>{queueCounts[tab]}</b>
+                </button>
+              ))}
+            </div>
+            <div className="section-heading queue-heading">
+              <h2>Operation reviews</h2>
+              <span className="muted">
+                <kbd>j</kbd> / <kbd>k</kbd> move · <kbd>Enter</kbd> review
+              </span>
+            </div>
+            <div
+              className="queue-list"
+              ref={queueList}
+              onKeyDown={(e) => {
+                if (
+                  review ||
+                  e.altKey ||
+                  e.ctrlKey ||
+                  e.metaKey ||
+                  !["j", "k"].includes(e.key) ||
+                  (e.target as HTMLElement).closest("input, textarea, select")
+                )
+                  return;
+                const rows = Array.from(
+                  queueList.current?.querySelectorAll<HTMLButtonElement>(
+                    ".queue-item",
+                  ) ?? [],
+                );
+                if (!rows.length) return;
+                e.preventDefault();
+                const index = rows.indexOf(
+                  document.activeElement as HTMLButtonElement,
+                );
+                rows[
+                  Math.max(
+                    0,
+                    Math.min(
+                      rows.length - 1,
+                      index < 0 ? 0 : index + (e.key === "j" ? 1 : -1),
+                    ),
+                  )
+                ]?.focus();
+              }}
+            >
+              {visibleApprovals.map((a) => (
+                <button
+                  key={a.id}
+                  className="queue-item"
+                  onClick={() => openReview(a)}
+                >
+                  <span className="queue-operation">
+                    <strong>{a.plan.tool.replaceAll("_", " ")}</strong>
+                    <span>{a.plan.explanation}</span>
+                    <small>
+                      Incident {short(a.incident_id)} · Evidence revision{" "}
+                      {a.plan.evidence_revision}
+                    </small>
+                  </span>
+                  <span className="queue-meta">
+                    <Badge
+                      state={
+                        a.decision ||
+                        (a.expires_at <= now ? "expired" : "awaiting_approval")
+                      }
+                    />
+                    <small>
+                      {a.decision
+                        ? `${a.actor ?? "Unknown actor"} · ${time(a.decided_at)}`
+                        : `Expires ${time(a.expires_at)}`}
+                    </small>
+                    <span className="queue-open">Review exact operation ›</span>
+                  </span>
+                </button>
+              ))}
+              {!visibleApprovals.length && (
+                <p className="empty">
+                  {query
+                    ? "No requests match this filter."
+                    : `No ${queueTab} approval requests.`}
                 </p>
-                <details>
-                  <summary>Exact plan and parameters</summary>
-                  <Json value={a.plan} />
-                  <code>{a.digest}</code>
-                </details>
-                {!a.decision &&
-                  a.expires_at > Date.now() / 1000 &&
-                  canApprove && (
-                    <button
-                      disabled={busy || !connected}
-                      onClick={() => openReview(a)}
-                    >
-                      Review decision
-                    </button>
-                  )}
-              </section>
-            ))}
-            {!approvals.length && (
-              <div className="empty">No approval requests.</div>
-            )}
+              )}
+            </div>
           </>
         )}
-        {view === "Audit history" && (
+        {view === "Events" && (
           <section className="panel">
             <h2>Persisted events</h2>
             <p className="muted">
@@ -1005,7 +1250,16 @@ function App() {
               latest 1,000 loaded events. Full incident timelines are available
               under Incidents.
             </p>
-            <Timeline events={events.slice().reverse()} />
+            <Timeline
+              events={events
+                .filter((e) =>
+                  `${e.kind} ${e.id} ${JSON.stringify(e.payload)}`
+                    .toLowerCase()
+                    .includes(query.trim().toLowerCase()),
+                )
+                .slice()
+                .reverse()}
+            />
           </section>
         )}
         <footer>
@@ -1018,6 +1272,23 @@ function App() {
         <dialog
           ref={dialog}
           aria-labelledby="review-title"
+          onKeyDown={(e) => {
+            if (e.key !== "Tab") return;
+            const items = Array.from(
+              e.currentTarget.querySelectorAll<HTMLElement>(
+                'button:not(:disabled), input:not(:disabled), a[href], summary, [tabindex="0"]',
+              ),
+            ).filter((item) => item.getClientRects().length);
+            const first = items[0],
+              last = items[items.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+              e.preventDefault();
+              last?.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault();
+              first?.focus();
+            }
+          }}
           onCancel={(e) => {
             if (busy) e.preventDefault();
             else setReview(null);
@@ -1027,60 +1298,77 @@ function App() {
           <h2 id="review-title">
             Human decision: {review.plan.tool.replaceAll("_", " ")}
           </h2>
-          <p>{review.plan.explanation}</p>
-          <p className="notice">
-            This authorizes the exact operation and its documented return to
-            Windows. Snapshot restoration discards changes since the baseline.
-            The model cannot authorize this action.
-          </p>
-          <p>
-            Incident {review.incident_id} · Expires {time(review.expires_at)}
-          </p>
-          {detailError && (
-            <p className="error" role="alert">
-              Evidence fetch failed: {detailError}
+          <div
+            className="review-body"
+            tabIndex={0}
+            aria-label="Evidence, risk and exact plan"
+          >
+            <p>{review.plan.explanation}</p>
+            <p className="notice">
+              This authorizes the exact operation and its documented return to
+              Windows. Snapshot restoration discards changes since the baseline.
+              The model cannot authorize this action.
             </p>
-          )}
-          {error && (
-            <p className="error" role="alert">
-              {error}
+            <p>
+              Incident {review.incident_id} · Expires {time(review.expires_at)}
             </p>
-          )}
-          {!currentDetail ? (
-            <p role="status">
-              {detailError
-                ? "Evidence unavailable. Close review and retry."
-                : "Loading full incident evidence…"}
+            <div className="review-status">
+              {detailError && (
+                <p className="error" role="alert">
+                  Evidence fetch failed: {detailError}
+                </p>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+            <div className="review-evidence" aria-label="Review evidence">
+              {!currentDetail ? (
+                <p role="status">
+                  {detailError
+                    ? "Evidence unavailable. Close review and retry."
+                    : "Loading full incident evidence…"}
+                </p>
+              ) : (
+                <>
+                  <h3>Current incident evidence</h3>
+                  <Json value={currentDetail.incident.evidence} />
+                  <h3>Diagnosis and execution details</h3>
+                  <Timeline
+                    events={currentDetail.events.filter((e) =>
+                      [
+                        "diagnosis",
+                        "operation_result",
+                        "offline_diagnostics",
+                      ].includes(e.kind),
+                    )}
+                  />
+                  <ArtifactLinks detail={currentDetail} />
+                </>
+              )}
+            </div>
+            <h3>Exact plan</h3>
+            <Json value={review.plan} />
+            <p className="muted">
+              Plan digest: <code>{review.digest}</code>
             </p>
-          ) : (
-            <>
-              <h3>Current incident evidence</h3>
-              <Json value={currentDetail.incident.evidence} />
-              <h3>Diagnosis and execution details</h3>
-              <Timeline
-                events={currentDetail.events.filter((e) =>
-                  [
-                    "diagnosis",
-                    "operation_result",
-                    "offline_diagnostics",
-                  ].includes(e.kind),
-                )}
-              />
-              <ArtifactLinks detail={currentDetail} />
-            </>
-          )}
-          <h3>Exact plan</h3>
-          <Json value={review.plan} />
-          <p className="muted">
-            Plan digest: <code>{review.digest}</code>
-          </p>
-          {!reviewReady && (
-            <p className="notice" role="status">
-              Decision blocked until current evidence is loaded and the plan,
-              session, revision and unexpired request match. Close and reopen if
-              the request changed.
-            </p>
-          )}
+          </div>
+          <div className="decision-status">
+            {!reviewReady ? (
+              <p className="notice" role="status">
+                Decision blocked until current evidence is loaded and the plan,
+                session, revision and unexpired request match. Close and reopen
+                if the request changed.
+              </p>
+            ) : (
+              <p className="muted">
+                Current evidence and exact plan match. Approval still requires
+                your review acknowledgement.
+              </p>
+            )}
+          </div>
           <label className="acknowledge">
             <input
               type="checkbox"

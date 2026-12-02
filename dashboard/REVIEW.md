@@ -8,14 +8,21 @@ Live controller probe `curl -I https://100.100.24.40:8443` stopped at TLS with `
 
 **Demo ordering constraint:** `controller/agents/orchestrator.py` explicitly blocks recovery incidents for unqualified profiles. Register unqualified, observe telemetry, complete host qualification, restart bridge, then synchronize qualification **before** testing outage/recovery. Step 7 cannot remain after repair for an initially unqualified device. Frontend cannot change that safely; backend unchanged. Host qualification, actual fault injection and lab reset have no browser endpoints and remain host procedures.
 
-## Files
+## Files and adopted patterns
 
-- `src/main.tsx`: dense device/heartbeat/incident/approval/audit views; three-second polling with cursor replay; full incident lookup, logs, reconciliation; native accessible decision dialog, exact-plan guards, acknowledgement and explicit stale/error/loading states. Session cleanup and bounded requests prevent stale cross-session data.
-- `src/style.css`: neutral operational surfaces, retained green/amber/red semantics, compact tables, fixed desktop navigation, responsive mobile navigation, focus rings; removed hero, metric grid, glow, gradients and display typography.
-- `src/review.ts`: one typed decision guard shared with runnable checks; no generic component framework.
-- `check.mjs`: dependency-free Node assert runner using existing TypeScript transpiler. Checks current exact-plan decision and rejection of viewer, expiry, stale data, missing detail, changed digest/revision/stage/session/plan and already-decided approval.
-- `src/api.d.ts`: regenerated with `npm run types`; **no Git diff**.
-- `dist/`: regenerated production artifact, ignored by Git.
+- `src/main.tsx`: collapsible 240px/80px sidebar; native mobile drawer; Devices, Incidents, Approvals, Events, Qualification navigation; labelled header filter; sortable device/incident tables; compact approval queue with pending/decided/expired counts; j/k row focus and Enter review. All mutations still use existing handlers and exact-plan dialog. Cancel gets initial focus; explicit Tab wrap, Escape and trigger-focus return preserved.
+- `src/style.css`: existing neutral green/amber/red palette, solid surfaces, dense rows, understated underline tabs, 900px drawer breakpoint, 44px mobile buttons. Reserved status slots, fixed scrollable tables/queue/heartbeat/incident regions and fixed modal body keep async loading/errors from moving surrounding controls. Review evidence has one body scroller, full parameters and risk remain reachable; no evidence truncation.
+- `src/queue.ts`: client-only immutable filter/sort and pending/decided/expired classification; null sort values stay last.
+- `check.mjs`: retains every safety assertion; adds real helper checks for filtering, sorting, null ordering, immutability and queue expiry boundaries.
+- `REVIEW.md`: endpoint audit retained; current checks and item-by-item review below.
+- `src/review.ts`, `src/api.d.ts`, `package.json`, lockfile: unchanged. Production `dist/` regenerated, Git-ignored.
+
+Patterns studied from public live-preview pages; no API key, account, component install, copied component source or dependency added:
+
+- [Dashboard Shell — Isaiah / bjork-ui (MIT)](https://21st.dev/@isaiahbjork/components/app-dashboard-shell): adopted collapsible solid sidebar, narrow-screen drawer, search-header pattern, sortable/filterable table. Header search deliberately filters already-fetched records, not remote/global search. Qualification reuses guarded discovery flow.
+- [Approval Queue — Mark Yo / karaui (MIT)](https://21st.dev/@my/components/approval-queue): adopted status counts, row list, j/k navigation and Enter to open exact-plan review. Added explicit Expired tab so expired undecided requests do not disappear or count as decisions. Counts describe loaded API records, not invented totals.
+- Dropped KPI cards, sparklines, charts, revenue, bulk selection/approval, swipe actions, undo toast, single-key approve/reject, theme toggle, motion library and transform animations. They add non-product decoration or bypass irreversible, per-incident human authorization.
+- Rejection reason omitted: generated `Decision` schema accepts only `approve` and `digest`. No backend/API change.
 
 ## Endpoint audit by flow
 
@@ -34,43 +41,48 @@ All documented browser API routes wired. `/v1/heartbeats` intentionally never se
 ## Commands and actual results
 
 ```text
-node check.mjs
+cd dashboard && node check.mjs
 PASS: exact-plan human decision; role, expiry, freshness, revision, stage, session and changed-plan guards
+PASS: client filter/sort, null ordering, immutable state and pending/decided/expired queue counts
 
-npm run types
-openapi-typescript 7.13.0
-../docs/openapi.json → src/api.d.ts
-
-git diff --exit-code -- dashboard/src/api.d.ts
-exit 0; no diff
-
-npm run build
-tsc -b && vite build
+cd dashboard && npm run build
+> resurrect-dashboard@0.1.0 build
+> tsc -b && vite build
 vite v6.4.4 building for production...
-✓ 29 modules transformed.
+✓ 30 modules transformed.
 dist/index.html                   0.46 kB │ gzip:  0.30 kB
-dist/assets/index-p-E7SPmz.css    6.70 kB │ gzip:  2.16 kB
-dist/assets/index-r2XsMmxw.js   246.22 kB │ gzip: 75.91 kB
-✓ built in 1.21s
+dist/assets/index-Cn8Y1Ppe.css   11.10 kB │ gzip:  3.11 kB
+dist/assets/index-CdofIKQw.js   252.33 kB │ gzip: 77.83 kB
+✓ built in 1.14s
 
 ./.venv/Scripts/python.exe -m pytest -q
-51 passed, 1 skipped, 1 warning in 9.46s
-Warning: StarletteDeprecationWarning for installed httpx TestClient integration.
-
-./.venv/Scripts/python.exe -m ruff check controller bridge shared endpoint tests
-All checks passed!
+51 passed, 1 skipped, 1 warning in 6.68s
+Warning: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
 
 git diff --check
-exit 0; Windows LF/CRLF notices only
+exit 0; LF/CRLF notices only
 ```
 
-Repository-wide `ruff check .` also scans pre-existing untracked `.venv.broken-20261202/` and fails on four third-party pywin32 script findings. Scoped project-source lint passes. Initial lint command named nonexistent `recovery`; corrected command above passed. Neither issue changed files.
+`git diff --stat` lists only `dashboard/REVIEW.md`, `dashboard/check.mjs`, `dashboard/src/main.tsx`, `dashboard/src/style.css`. New untracked `dashboard/src/queue.ts` is also within scope. `git diff --exit-code -- dashboard/src/review.ts dashboard/src/api.d.ts dashboard/package.json dashboard/package-lock.json` exits 0.
 
-## Browser validation
+All required commands run against working tree. No API generation needed: generated types unchanged. Existing untracked `.venv.broken-20261202/` predates this task and was not read or modified. Diff scope check below records dashboard-only changes; new `src/queue.ts` also dashboard-only.
 
-Real Chromium at desktop 1440×1000 and mobile 390×844. Explicit browser-only fetch fixtures, visibly named as fixtures, tested rendering and request wiring; never included in application or represented as real recovery data. No uncaught app errors in tested interactions.
+## Browser validation — current pass
 
-Verified discovery presence/pending state, heartbeat empty state, full incident fetch, artifact URL, exact decision POST payload, acknowledgement gating, escalation reconciliation POST, qualification synchronization POST, six-heartbeat closed display, empty-device state, and controller failure banner with decisions disabled. Native dialog initially focuses Cancel; keyboard Tab remains inside, Escape closes and restores focused trigger. Mobile page width stayed 390px; dialog buttons fit and scroll into view. Screenshots inspected for desktop table and mobile dialog; no overlaps found. Runnable checks cover read-only viewer authorization. Real authentication, artifact bytes, signed telemetry and actual repair remain unverified without lab access.
+Real Chromium at desktop 1440×1000 and mobile 390×844. Labelled browser-only `fetch` fixtures injected through CDP before app boot, stored in browser tool scratch workspace only. Fixture code is absent from repository and production bundle. No live controller requests, credentials, keys, certificate bypass, VM operations or real recovery acceptance performed.
+
+Verified:
+
+- Device sort toggles `aria-sort` to descending and reverses names; header filter returns correct row or explicit empty state. No mutation of polled state.
+- Queue counts Pending 1 / Decided 1 / Expired 1 from fixture response. Two pending rows: j focuses index 1, k returns index 0. Enter opens guarded dialog; neither key submits decision. Decided/expired review remains blocked by unchanged guard.
+- Delayed evidence: desktop dialog height 880px before/after; action top 878px before/after. Deny/approve initially disabled; loaded current evidence enables deny, approval stays disabled until acknowledgement. Fixed incident evidence panel remains 620px before/after loading.
+- Exact decision fixture POST: `/api/approvals/33333333-3333-4333-8333-333333333333/decision`, body `{"approve":true,"digest":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}`. No extra fields or bulk action.
+- Fixture controller error: queue tabs top 264px before/after error insertion; stale status visible, decisions disabled. Native modal status/actions remain fixed.
+- Desktop collapse: 80px sidebar, accessible full navigation labels retained. Mobile drawer opens and navigation closes it. Page scroll width 390px at 390px viewport; desktop 1440px at 1440px viewport. Tables scroll inside their bounded regions with mobile scroll hint.
+- Mobile dialog bounds x=17..373, y=25.31..818.67; action region y=705.67..801.67, all buttons fit. Cancel initially focused. Tab from last action wraps into dialog review body; Escape closes and restores `.queue-item` focus. Body scroll reaches complete exact plan; risk wording remains present and artifact links wrap without body horizontal overflow.
+- Desktop queue, mobile device table and mobile review screenshots inspected. No overlap or clipped action buttons. Reserved status space is functional, not decorative; full formal WCAG audit not claimed.
+
+Current screenshots live only in browser scratch workspace: `desktop-queue-final.png`, `mobile-devices-final.png`, `mobile-review-final.png`. Live authentication, artifact bytes, signed telemetry and actual recovery remain unverified without mTLS/lab access. Previous pass's broader endpoint fixture validation remains historical, not presented as rerun here.
 
 ## No Slop UI review checklist
 
@@ -86,17 +98,17 @@ Source: upstream `SKILL.md`, `examples/review-checklist.md`, banned patterns and
 ### Layout
 
 - PASS — Dense tables and section dividers, not oversized decorative cards.
-- PASS — Fixed 240px desktop sidebar; normal responsive navigation, no floating shell.
+- PASS — Fixed 240px sidebar, 80px collapsed rail and native mobile drawer; no floating decorative shell.
 - PASS — Framed UI limited to native modal; other sections use separators.
 - PASS — No nested cards.
-- PASS — Explicit 1000px/700px breakpoints, horizontal table scrolling, wrapping long IDs; desktop/mobile inspected without page overflow.
+- PASS — Explicit 1100px/900px constraints, bounded table scrolling and wrapping long IDs; 1440px/390px widths verified without page overflow.
 
 ### Components
 
 - PASS — Text actions, restrained 6px control radius; no decorative icon need or pill styling.
 - PASS — Standard tables, labeled forms, navigation and native dialog patterns.
 - PASS — Visible input labels, ordinary borders and explicit focus outlines.
-- FAIL — Controls keep dimensions, but asynchronous evidence and error banners can change content height. Full layout-shift prevention is not claimed; content remains scrollable and actions stay gated.
+- PASS — Fixed status/error slots; bounded tables, queue, heartbeat and incident evidence regions; fixed-height modal with scrollable body and reserved decision status. Delayed evidence and error-insertion geometry measured unchanged. Full evidence remains scrollable; no safety content hidden.
 
 ### Visual Style
 
@@ -110,7 +122,7 @@ Source: upstream `SKILL.md`, `examples/review-checklist.md`, banned patterns and
 
 - PASS — Hover changes background/text color only.
 - PASS — No transform, bounce, spring, scale, slide or parallax.
-- PASS — Loading placeholders and controls retain usable dimensions; existing data remains visible during polling. Initial data and error insertion can reflow as noted above, not animated movement.
+- PASS — Loading/error states preserve region dimensions; previous data remains visible during polling. Explicit navigation/discovery expands by user action, not an asynchronous surprise.
 
 ### Copy
 
@@ -119,4 +131,4 @@ Source: upstream `SKILL.md`, `examples/review-checklist.md`, banned patterns and
 - PASS — No vague SaaS filler.
 - PASS — Action-specific button text; mobile dialog actions wrap within viewport.
 
-**Visual verdict: PASS under upstream rule (one Components miss; no section has more than one miss and no hard visual ban). Accessibility improvements verified for labels, focus, keyboard operation and responsive layout; not a formal WCAG audit. Live demo acceptance remains BLOCKED by TLS/lab access and qualification ordering, not falsely reported as passed.**
+**Visual verdict: PASS. All checklist items pass; no remaining checklist misses. Hard visual bans absent. Live demo acceptance still BLOCKED by mTLS/lab access and qualification ordering. This is fixture-backed frontend validation, not a claim of live recovery acceptance.**

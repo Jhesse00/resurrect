@@ -97,3 +97,68 @@ for (const [role, request, evidence, now, fresh] of [
 console.log(
   "PASS: exact-plan human decision; role, expiry, freshness, revision, stage, session and changed-plan guards",
 );
+const uiSource = fs.readFileSync(
+  new URL("./src/queue.ts", import.meta.url),
+  "utf8",
+);
+const uiModule = ts.transpileModule(uiSource, {
+  compilerOptions: { module: ts.ModuleKind.ES2022 },
+});
+const { filterSort, approvalStatus } = await import(
+  `data:text/javascript;base64,${Buffer.from(uiModule.outputText).toString("base64")}`
+);
+const rows = [
+  { name: "Win 10", at: 10 },
+  { name: "Win 2", at: 2 },
+  { name: "Linux", at: null },
+];
+assert.deepEqual(
+  filterSort(
+    rows,
+    " WIN ",
+    (r) => r.name,
+    (r) => r.at,
+    "asc",
+  ),
+  [rows[1], rows[0]],
+);
+assert.deepEqual(
+  filterSort(
+    rows,
+    "",
+    (r) => r.name,
+    (r) => r.at,
+    "desc",
+  ),
+  [rows[0], rows[1], rows[2]],
+);
+assert.deepEqual(
+  filterSort(
+    rows,
+    "absent",
+    (r) => r.name,
+    (r) => r.name,
+    "asc",
+  ),
+  [],
+);
+assert.deepEqual(
+  rows.map((r) => r.at),
+  [10, 2, null],
+  "sorting must not mutate polled state",
+);
+assert.equal(
+  approvalStatus({ decision: null, expires_at: 200 }, 100),
+  "pending",
+);
+assert.equal(
+  approvalStatus({ decision: null, expires_at: 100 }, 100),
+  "expired",
+);
+assert.equal(
+  approvalStatus({ decision: "denied", expires_at: 100 }, 200),
+  "decided",
+);
+console.log(
+  "PASS: client filter/sort, null ordering, immutable state and pending/decided/expired queue counts",
+);
