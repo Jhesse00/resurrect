@@ -875,7 +875,7 @@ function App() {
                           )}
                           {sortHeader("Windows build", "build", "device")}
                           {sortHeader("Last heartbeat", "seen", "device")}
-                          <th>Action</th>
+                          <th className="action-heading">Action</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -903,7 +903,7 @@ function App() {
                             <td>{time(d.last_seen)}</td>
                             <td>
                               <button
-                                className="text-button"
+                                className="secondary inspect-button"
                                 onClick={() => {
                                   setHeartbeats(null);
                                   setHeartbeatError("");
@@ -1615,9 +1615,8 @@ function App() {
           <div className="decision-status">
             {!reviewReady ? (
               <p className="notice" role="status">
-                Decision blocked until current evidence is loaded and the plan,
-                session, revision and unexpired request match. Close and reopen
-                if the request changed.
+                Decision blocked: current evidence, exact plan, session, revision
+                and unexpired request must match. Reopen if changed.
               </p>
             ) : (
               <p className="muted">

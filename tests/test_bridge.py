@@ -101,3 +101,20 @@ def test_bridge_rejects_unsigned_mutations_and_out_of_scope_agent(tmp_path, prof
         assert (
             signed(client, "POST", f"/v1/jobs/{job.operation_id}/finalize", {}).status_code == 409
         )
+
+
+def test_snapshot_powered_off_reads_vbox_xml(tmp_path, monkeypatch):
+    from bridge.hypervisor.virtualbox import VirtualBox
+
+    off, live = uuid4(), uuid4()
+    cfg = tmp_path / "vm.vbox"
+    cfg.write_text(
+        '<VirtualBox xmlns="http://www.virtualbox.org/"><Machine>'
+        f'<Snapshot uuid="{{{off}}}" name="a"><Snapshots>'
+        f'<Snapshot uuid="{{{live}}}" name="b" stateFile="x.sav"/>'
+        "</Snapshots></Snapshot></Machine></VirtualBox>"
+    )
+    vbox = VirtualBox.__new__(VirtualBox)
+    monkeypatch.setattr(vbox, "inspect", lambda vm_id: {"CfgFile": str(cfg)})
+    assert vbox.snapshot_powered_off(uuid4(), off) is True
+    assert vbox.snapshot_powered_off(uuid4(), live) is False

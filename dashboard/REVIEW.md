@@ -104,4 +104,25 @@ Both requested `.md` URLs fetched; current public responses provide descriptions
 - Dashboard Shell: adopted 244px sidebar, icon rail/drawer, brand/account blocks, grouped icon navigation, breadcrumb/search bar, equal count tiles, subtle bordered surfaces and sortable table rhythm. Used requested shadcn zinc instead of preview's cream/orange theme; no italic display heading.
 - Approval Queue: adopted quiet divided request rows, two-level metadata, subtle badge/count pills, small outlined actions and j/k navigation. Segmented tabs follow requested target rather than preview's underline. Review remains sole entry to exact-plan authorization.
 - Deliberately omitted chart/sparkline/trend/revenue decoration, theme switch, fonts/dependencies, bulk selection, swipe, undo, direct approve/reject shortcuts and rejection reason (API has none). No fake data in production.
-- Remaining visual differences: recovery evidence/risk makes queue rows/dialog denser than generic expense preview; wide device table scrolls at 390px. Fixture label may overlay bottom content in screenshots only. No critical overlap in production UI. Live mTLS authentication, artifact bytes, telemetry signatures and recovery acceptance **not verified**; no deployment, commit, push or host/VM changes.
+- Remaining visual differences: recovery evidence/risk makes queue rows/dialog denser than generic expense preview; wide device table scrolls at 390px. Fixture label placement corrected in v2 below. Live mTLS authentication, artifact bytes, telemetry signatures and recovery acceptance **not verified**; no deployment, commit, push or host/VM changes.
+
+## Visual polish v2 — current checklist
+
+This checklist supersedes earlier visual measurements and build hashes.
+
+- PASS — Removed empty review-error reservation and evidence/list/table/row minimum heights. Fixed dialog height and one main evidence scroller remain. Footer status reserves 44px desktop / 64px mobile, with a visible scroll-edge hairline/inset shadow and thin scrollbar. Incident/expiry text uses 13px body scale. Status, acknowledgement and action spacing tightened.
+- PASS — All explicit supporting text sizes now 13px in both viewport rules. Existing muted tokens already satisfy 4.5:1; retained them rather than adding colors. Disabled controls use solid muted surface/text instead of opacity. Ratios computed from CSS variables (expanded `#fff`):
+
+  | Muted text surface | Light `#666670` | Dark `#a1a1aa` |
+  | --- | ---: | ---: |
+  | Background (`#fafafa` / `#09090b`) | 5.44:1 | 7.76:1 |
+  | Card (`#fff` / `#111113`) | 5.68:1 | 7.36:1 |
+  | Muted / disabled (`#f4f4f5` / `#232326`) | 5.16:1 | 6.12:1 |
+
+- PASS — Inspect is a small outline button with inherited hover/focus-visible states; Action header aligns with button text. Count tiles use reduced padding, 88px minimum equal height, semibold real counts. Description-to-count spacing reduced. No new navigation state or optional tile links added.
+- PASS — Built dist served by `npx vite preview --host 127.0.0.1 --port 4174 --strictPort`. Scratch fixture injected with `Page.addScriptToEvaluateOnNewDocument` before navigation. Browser-only label is in normal flow; during native modal, scratch-only popover puts it in the 22px top gutter, above the 25.31px mobile dialog, never over content. No fixture code in production source.
+- PASS — Delayed evidence (1.6–1.8s): desktop height/action top 880 / 875px before and after; mobile 793.359375 / 707.671875px before and after. Cancel stays focused. Blocked status fits reserved mobile slot (59px text within 64px). j/k focus indices 1/0, Enter review, forward/backward Tab wrap, Escape and trigger focus return verified through CDP key events. Full plan/digest reachable by review-body scroll.
+- PASS — Poll failure changes `Live` to `Stale`; restored fixture changes it back to `Live`. No hard-coded live indicator independent of refresh result. Mobile page widths 375px normal / 390px modal at 390px viewport; no horizontal page or modal-body overflow. Device table scrolls internally (803px content / 341px client, scrollLeft 462px).
+- PASS — All 16 v2 screenshots visually checked, light/dark at 1440×1000 and 390×844: `C:/Users/johan/AppData/Local/hermes/cache/scratch/dash-fixture/v2-{light,dark}-{1440,390}-{devices,approvals,review,events}.png`. `v2-captures.json` lists exact paths and overflow measurements; `v2-contrast.json` stores ratios. Fixture and evidence stay in scratch.
+- PASS — `node check.mjs` prints both original PASS lines plus `PASS: supporting text size, theme contrast and readable disabled controls`. New regression floor first failed on small text, then passed after CSS fixes. `npm run build` succeeds (30 modules); `npx tsc --noEmit` exits 0. `git diff --check` exits 0 (line-ending notices only).
+- Build assets: `dist/assets/index-pl3cz7UW.css` (19.43 kB, gzip 4.71 kB), `dist/assets/index-BV58vtGO.js` (257.53 kB, gzip 79.30 kB), `dist/index.html` (0.46 kB). Dist Git-ignored. `src/review.ts`, `src/queue.ts`, `src/api.d.ts`, `package.json`, lockfile unchanged. No deploy, commit or push. Live mTLS/lab acceptance remains outside this fixture-backed pass.

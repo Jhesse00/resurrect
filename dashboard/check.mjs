@@ -162,3 +162,26 @@ assert.equal(
 console.log(
   "PASS: client filter/sort, null ordering, immutable state and pending/decided/expired queue counts",
 );
+
+// Visual regression floor; browser checks cover geometry and keyboard behavior.
+const css = fs.readFileSync(new URL("./src/style.css", import.meta.url), "utf8");
+assert.ok(
+  [...css.matchAll(/font-size:\s*([\d.]+)px/g)].every(([, size]) => Number(size) >= 12.5),
+  "supporting text must stay at least 12.5px in every viewport",
+);
+const luminance = (hex) => {
+  let value = hex.replace("#", "");
+  if (value.length === 3) value = [...value].map((c) => c + c).join("");
+  return value.match(/../g).map((c) => parseInt(c, 16) / 255)
+    .map((c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+};
+for (const theme of css.matchAll(/:root\s*\{([^}]+)\}/g)) {
+  const tokens = Object.fromEntries([...theme[1].matchAll(/--([\w-]+):\s*(#[\da-f]+);/gi)].map(([, key, value]) => [key, value]));
+  for (const surface of ["background", "card", "muted"]) {
+    const values = [luminance(tokens["muted-foreground"]), luminance(tokens[surface])].sort((a, b) => b - a);
+    assert.ok((values[0] + 0.05) / (values[1] + 0.05) >= 4.5, `muted text contrast on ${surface}`);
+  }
+}
+assert.match(css, /button:disabled\s*\{[^}]*opacity:\s*1;/, "disabled text must not lose contrast through opacity");
+console.log("PASS: supporting text size, theme contrast and readable disabled controls");

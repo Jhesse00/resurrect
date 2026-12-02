@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from bridge.config import BridgeSettings
-from bridge.hypervisor.virtualbox import VirtualBox, hash_file, parse_info
+from bridge.hypervisor.virtualbox import VirtualBox, hash_file
 from shared.contracts import Profile
 from shared.ledger import Ledger
 
@@ -88,16 +88,7 @@ def main():
     if args.action == "prepare":
         if args.case is None:
             raise SystemExit("Select a supported fault case")
-        snapshot = parse_info(
-            vbox.run(
-                "snapshot",
-                str(profile.vm_id),
-                "showvminfo",
-                str(profile.baseline_snapshot),
-                "--machinereadable",
-            )
-        )
-        if snapshot.get("VMState") != "poweroff":
+        if not vbox.snapshot_powered_off(profile.vm_id, profile.baseline_snapshot):
             raise SystemExit("Baseline snapshot is not powered off")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(

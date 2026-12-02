@@ -4,6 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 from uuid import UUID
+from xml.etree import ElementTree
 
 
 def default_executable() -> Path:
@@ -83,6 +84,15 @@ class VirtualBox:
             raise ValueError("VM system disk identity changed")
         return observed
 
+    def snapshot_powered_off(self, vm_id: UUID, snapshot_id: UUID) -> bool:
+        # VirtualBox 7.2 rejects `snapshot showvminfo --machinereadable`; read the .vbox XML.
+        # An online (live) snapshot carries a stateFile attribute; a powered-off one does not.
+        cfg = self.inspect(vm_id).get("CfgFile", "").replace("\\\\", "\\")
+        for node in ElementTree.parse(cfg).iter():
+            if node.tag.endswith("Snapshot") and node.get("uuid", "").strip("{}") == str(snapshot_id):
+                return "stateFile" not in node.attrib
+        raise ValueError("Baseline snapshot not found")
+
     def stop(self, vm_id: UUID):
         state = self.inspect(vm_id).get("VMState")
         if state == "running":
@@ -147,12 +157,7 @@ class VirtualBox:
         self.validate_vm(profile, local)
         if snapshot_id != profile.baseline_snapshot:
             raise ValueError("Snapshot is not the qualified baseline")
-        snapshot = parse_info(
-            self.run(
-                "snapshot", str(profile.vm_id), "showvminfo", str(snapshot_id), "--machinereadable"
-            )
-        )
-        if snapshot.get("VMState") != "poweroff":
+        if not self.snapshot_powered_off(profile.vm_id, snapshot_id):
             raise ValueError("Snapshot baseline must be powered off before restoration")
         self.stop(profile.vm_id)
         self.run("snapshot", str(profile.vm_id), "restore", str(snapshot_id), timeout=300)
