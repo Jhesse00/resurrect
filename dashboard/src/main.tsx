@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import type { components } from "./api";
+import { canDecide } from "./review";
 
 type Profile = components["schemas"]["Profile"];
 type Device = components["schemas"]["DeviceView"];
@@ -9,30 +10,111 @@ type Incident = components["schemas"]["IncidentView"];
 type Approval = components["schemas"]["ApprovalView"];
 type AuditEvent = components["schemas"]["EventView"];
 type User = { username: string; role: string };
+type Detail = components["schemas"]["IncidentDetail"];
+type Heartbeat = components["schemas"]["HeartbeatView"];
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
     ...init,
+    signal: init?.signal
+      ? AbortSignal.any([init.signal, AbortSignal.timeout(10000)])
+      : AbortSignal.timeout(10000),
     headers: { "Content-Type": "application/json", ...init?.headers },
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed (${response.status})`);
+    throw Object.assign(
+      new Error(
+        typeof body.detail === "string"
+          ? body.detail
+          : `Request failed (${response.status})`,
+      ),
+      { status: response.status },
+    );
   }
   return response.json();
 }
 const time = (n: number | null) =>
-  n ? new Date(n * 1000).toLocaleTimeString() : "Not received";
+  n == null ? "Not received" : new Date(n * 1000).toLocaleString();
 const short = (s: string) => s.slice(0, 8);
 function Json({ value }: { value: unknown }) {
-  return <pre>{JSON.stringify(value, null, 2)}</pre>;
+  return value == null ? (
+    <p className="muted">Not available.</p>
+  ) : (
+    <pre>{JSON.stringify(value, null, 2)}</pre>
+  );
 }
 function Badge({ state }: { state: string }) {
   return (
     <span className={`badge ${state.toLowerCase()}`}>
       {state.replaceAll("_", " ")}
     </span>
+  );
+}
+
+function Timeline({ events }: { events: AuditEvent[] }) {
+  return (
+    <div className="timeline">
+      {events.map((event) => (
+        <div key={event.id}>
+          <time>
+            #{event.id}
+            <br />
+            {time(event.at)}
+          </time>
+          <div>
+            <strong>{event.kind.replaceAll("_", " ")}</strong>
+            <details>
+              <summary>Event payload</summary>
+              <Json value={event.payload} />
+            </details>
+          </div>
+        </div>
+      ))}
+      {!events.length && <p className="empty">No events recorded.</p>}
+    </div>
+  );
+}
+function ArtifactLinks({ detail }: { detail: Detail }) {
+  const digests = [
+    ...new Set(
+      detail.events
+        .filter((e) => e.kind === "artifacts_collected")
+        .flatMap((e) => {
+          const items = e.payload.artifacts;
+          return Array.isArray(items)
+            ? items.flatMap((a) =>
+                a &&
+                typeof a === "object" &&
+                typeof a.sha256 === "string" &&
+                /^[0-9a-f]{64}$/.test(a.sha256)
+                  ? [a.sha256 as string]
+                  : [],
+              )
+            : [];
+        }),
+    ),
+  ];
+  return digests.length ? (
+    <ul className="artifacts">
+      {digests.map((digest) => (
+        <li key={digest}>
+          <a
+            href={`/api/incidents/${detail.incident.id}/artifacts/${digest}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open log {digest}
+          </a>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p className="muted">
+      No collected artifact references. Missing logs are not evidence of
+      success.
+    </p>
   );
 }
 
@@ -44,105 +126,193 @@ function App() {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [heartbeats, setHeartbeats] = useState<unknown[]>([]);
+  const [heartbeats, setHeartbeats] = useState<Heartbeat[] | null>(null);
+  const [heartbeatError, setHeartbeatError] = useState("");
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [discovered, setDiscovered] = useState<Profile[]>([]);
   const [qualificationMode, setQualificationMode] = useState(false);
+  const [discoveryLoaded, setDiscoveryLoaded] = useState(false);
+  const [presentVMs, setPresentVMs] = useState<string[]>([]);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState(0);
+  const [syncError, setSyncError] = useState("");
+  const [incidentId, setIncidentId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [detailError, setDetailError] = useState("");
+  const [detailAt, setDetailAt] = useState(0);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [review, setReview] = useState<Approval | null>(null);
   const cursor = useRef(0);
+  const sessionRevision = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const revision = sessionRevision.current;
     try {
-      const [d, i, a] = await Promise.all([
-        api<Device[]>("/api/devices"),
-        api<Incident[]>("/api/incidents"),
-        api<Approval[]>("/api/approvals"),
+      const [d, i, a, stream] = await Promise.all([
+        api<Device[]>("/api/devices", { signal }),
+        api<Incident[]>("/api/incidents", { signal }),
+        api<Approval[]>("/api/approvals", { signal }),
+        api<AuditEvent[]>(`/api/events?after=${cursor.current}`, { signal }),
       ]);
+      if (signal?.aborted || revision !== sessionRevision.current) return;
       setDevices(d);
       setIncidents(i);
       setApprovals(a);
+      setEvents((old) =>
+        [
+          ...new Map(
+            [...old, ...stream].map((event) => [event.id, event]),
+          ).values(),
+        ]
+          .sort((a, b) => a.id - b.id)
+          .slice(-1000),
+      );
+      cursor.current = Math.max(
+        cursor.current,
+        ...stream.map((event) => event.id),
+      );
+      setConnected(true);
+      setUpdatedAt(Date.now());
+      setSyncError("");
     } catch (e) {
-      setError((e as Error).message);
+      if (signal?.aborted || revision !== sessionRevision.current) return;
+      setConnected(false);
+      setSyncError((e as Error).message);
+      if ((e as { status?: number }).status === 401) {
+        setUser(null);
+        setError("Session expired. Sign in again.");
+      }
     }
   }, []);
   useEffect(() => {
     api<User>("/api/session")
       .then(setUser)
-      .catch(() => {});
+      .catch((e) => {
+        if (e.status !== 401) setError(`Session check failed: ${e.message}`);
+      })
+      .finally(() => setCheckingSession(false));
   }, []);
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      sessionRevision.current += 1;
+      setDevices([]);
+      setIncidents([]);
+      setApprovals([]);
+      setEvents([]);
+      setSelected(null);
+      setHeartbeats(null);
+      setDetail(null);
+      setIncidentId(null);
+      setReview(null);
+      setDiscovered([]);
+      setDiscoveryLoaded(false);
+      setUpdatedAt(0);
+      setConnected(false);
+      cursor.current = 0;
+      return;
+    }
     let stopped = false;
-    let ws: WebSocket;
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
-    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-    refresh();
-    const connect = () => {
-      ws = new WebSocket(
-        `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/ws?after=${cursor.current}`,
-      );
-      ws.onopen = () => setConnected(true);
-      ws.onmessage = (event) => {
-        const value = JSON.parse(event.data);
-        if (value.kind === "keepalive") return;
-        cursor.current = value.id;
-        setEvents((old) => [...old, value].slice(-1000));
-        if (!refreshTimer)
-          refreshTimer = setTimeout(() => {
-            refreshTimer = undefined;
-            refresh();
-          }, 2000);
-      };
-      ws.onclose = () => {
-        setConnected(false);
-        if (!stopped) timer = setTimeout(connect, 3000);
-      };
-      ws.onerror = () => ws.close();
+    // ponytail: polling is sufficient; no WebSocket reconnect machinery needed.
+    const poll = async () => {
+      await refresh(controller.signal);
+      if (!stopped) timer = setTimeout(poll, 3000);
     };
-    connect();
+    poll();
     return () => {
       stopped = true;
+      controller.abort();
       clearTimeout(timer);
-      clearTimeout(refreshTimer);
-      ws?.close();
     };
   }, [user, refresh]);
   useEffect(() => {
     if (!selected || !user) return;
-    api<unknown[]>(`/api/devices/${selected}/heartbeats`)
-      .then(setHeartbeats)
-      .catch((e) => setError(e.message));
-  }, [selected, user, devices]);
+    const controller = new AbortController();
+    api<Heartbeat[]>(`/api/devices/${selected}/heartbeats`, {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        setHeartbeats(value);
+        setHeartbeatError("");
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setHeartbeatError(e.message);
+      });
+    return () => controller.abort();
+  }, [selected, user, updatedAt]);
+  useEffect(() => {
+    if (!incidentId || !user) return;
+    const controller = new AbortController();
+    api<Detail>(`/api/incidents/${incidentId}`, { signal: controller.signal })
+      .then((value) => {
+        setDetail(value);
+        setDetailError("");
+        setDetailAt(Date.now());
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setDetailError(e.message);
+      });
+    return () => controller.abort();
+  }, [incidentId, user, updatedAt]);
+  useEffect(() => {
+    if (!review) return;
+    const previous = document.activeElement as HTMLElement | null;
+    dialog.current?.showModal();
+    return () => {
+      dialog.current?.close();
+      previous?.focus();
+    };
+  }, [review]);
+  function openIncident(id: string) {
+    setIncidentId(id);
+    setDetail(null);
+    setDetailAt(0);
+    setDetailError("");
+    setView("Incidents");
+  }
+  function openReview(approval: Approval) {
+    setIncidentId(approval.incident_id);
+    setDetail(null);
+    setDetailAt(0);
+    setDetailError("");
+    setAcknowledged(false);
+    setReview(approval);
+  }
 
   async function act(fn: () => Promise<void>) {
+    const revision = sessionRevision.current;
     setBusy(true);
     setError("");
     try {
       await fn();
-      await refresh();
+      if (user && sessionRevision.current === revision) await refresh();
     } catch (e) {
       setError((e as Error).message);
+      if ((e as { status?: number }).status === 401) setUser(null);
     } finally {
       setBusy(false);
     }
   }
+  if (checkingSession)
+    return (
+      <main className="login">
+        <h1>Resurrect</h1>
+        <p role="status">Checking session…</p>
+      </main>
+    );
   if (!user)
     return (
       <main className="login">
         <div className="login-card">
-          <div className="brand">
-            R<span>↗</span>
-          </div>
-          <p className="eyebrow">RECOVERY CONTROL</p>
-          <h1>
-            Bring systems
-            <br />
-            back online.
-          </h1>
+          <h1>Resurrect</h1>
+          <h2>Operator sign in</h2>
           <p className="muted">
-            Sign in to Resurrect. Every recovery needs evidence.
+            Use your administrator or operator account. Browser access requires
+            a trusted client certificate.
           </p>
           <form
             onSubmit={(e) => {
@@ -179,9 +349,12 @@ function App() {
                 {error}
               </div>
             )}
-            <button disabled={busy}>Sign in →</button>
+            <button disabled={busy}>Sign in</button>
           </form>
-          <small>Authenticated access · Audited actions</small>
+          <small>
+            Session cookie stays in this browser. Human approval required for
+            recovery mutations.
+          </small>
         </div>
       </main>
     );
@@ -190,21 +363,28 @@ function App() {
   const pending = approvals.filter(
     (a) => !a.decision && a.expires_at > Date.now() / 1000,
   );
-  const active = incidents.filter((i) => !i.closed_at);
-  const canApprove = user.role !== "viewer";
+  const canApprove = user.role === "administrator" || user.role === "operator";
+  const currentDetail = detail?.incident.id === incidentId ? detail : null;
+  const reviewReady =
+    !!review &&
+    canDecide(
+      user.role,
+      review,
+      currentDetail,
+      Date.now() / 1000,
+      connected && !detailError && Date.now() - detailAt < 10000,
+    );
   return (
     <div className="shell">
       <aside>
-        <div className="wordmark">
-          <span className="brand small">R↗</span> Resurrect
-        </div>
-        <p className="eyebrow">OPERATIONS</p>
-        <nav>
+        <div className="wordmark">Resurrect</div>
+        <nav aria-label="Main navigation">
           {["Devices", "Incidents", "Approvals", "Audit history"].map(
             (item) => (
               <button
                 key={item}
                 className={view === item ? "active" : ""}
+                aria-current={view === item ? "page" : undefined}
                 onClick={() => {
                   setView(item);
                   setSelected(null);
@@ -219,8 +399,7 @@ function App() {
           )}
         </nav>
         <div className="sidebar-foot">
-          <span className={`dot ${connected ? "live" : ""}`} />
-          {connected ? "Live event stream" : "Disconnected · retrying"}
+          {connected ? "Polling every 3 seconds" : "Updates unavailable"}
           <small>
             {user.username} · {user.role}
           </small>
@@ -229,8 +408,20 @@ function App() {
             onClick={() =>
               act(async () => {
                 await api("/api/session", { method: "DELETE" });
+                sessionRevision.current += 1;
                 setUser(null);
                 setEvents([]);
+                setDevices([]);
+                setIncidents([]);
+                setApprovals([]);
+                setDetail(null);
+                setReview(null);
+                setDiscovered([]);
+                setDiscoveryLoaded(false);
+                setSelected(null);
+                setIncidentId(null);
+                setUpdatedAt(0);
+                setConnected(false);
                 cursor.current = 0;
               })
             }
@@ -242,46 +433,38 @@ function App() {
       <main>
         <header>
           <div>
-            <p className="eyebrow">WINDOWS VM RECOVERY</p>
             <h1>{currentDevice ? currentDevice.profile.name : view}</h1>
           </div>
-          <span className="environment">LAB ENVIRONMENT</span>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={() => act(async () => {})}
+          >
+            Refresh data
+          </button>
         </header>
-        {!connected && (
-          <div className="notice">
-            Live updates are unavailable. Displayed state may be stale.
-          </div>
+        <div className="sync-status" role="status">
+          {updatedAt
+            ? `${connected ? "Polling every 3 seconds" : "Updates unavailable; displayed data is stale"} · Last sync ${time(updatedAt / 1000)}`
+            : syncError
+              ? "No data loaded. Retry with Refresh data."
+              : "Loading controller data…"}
+        </div>
+        {syncError && (
+          <p className="error" role="alert">
+            Controller sync failed: {syncError}
+          </p>
         )}
         {error && (
           <div className="error" role="alert">
             {error}
           </div>
         )}
-        <section className="stats">
-          <div>
-            <span>Registered devices</span>
-            <strong>{devices.length}</strong>
-          </div>
-          <div>
-            <span>Healthy</span>
-            <strong className="green">
-              {devices.filter((d) => d.state === "HEALTHY").length}
-            </strong>
-          </div>
-          <div>
-            <span>Open incidents</span>
-            <strong>{active.length}</strong>
-          </div>
-          <div>
-            <span>Awaiting approval</span>
-            <strong className="amber">{pending.length}</strong>
-          </div>
-        </section>
         {view === "Devices" && !currentDevice && (
           <>
             <div className="section-heading">
               <h2>Monitored systems</h2>
-              {user.role === "administrator" && (
+              {canApprove && (
                 <button
                   className="secondary"
                   disabled={busy}
@@ -290,8 +473,11 @@ function App() {
                       const data = await api<{
                         profiles: Profile[];
                         qualification_mode: boolean;
+                        vms: { vm_id: string }[];
                       }>("/api/discovery");
                       setDiscovered(data.profiles);
+                      setDiscoveryLoaded(true);
+                      setPresentVMs(data.vms.map((vm) => vm.vm_id));
                       setQualificationMode(data.qualification_mode);
                     })
                   }
@@ -306,9 +492,10 @@ function App() {
                   <tr>
                     <th>Device</th>
                     <th>State</th>
+                    <th>Qualification</th>
                     <th>Windows build</th>
                     <th>Last heartbeat</th>
-                    <th />
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -321,14 +508,23 @@ function App() {
                       <td>
                         <Badge state={d.state} />
                       </td>
+                      <td>
+                        {d.profile.qualified
+                          ? "Qualified"
+                          : "Pending qualification"}
+                      </td>
                       <td>{d.profile.windows_build}</td>
                       <td>{time(d.last_seen)}</td>
                       <td>
                         <button
                           className="text-button"
-                          onClick={() => setSelected(d.id)}
+                          onClick={() => {
+                            setHeartbeats(null);
+                            setHeartbeatError("");
+                            setSelected(d.id);
+                          }}
                         >
-                          Inspect →
+                          Inspect
                         </button>
                       </td>
                     </tr>
@@ -339,14 +535,27 @@ function App() {
                 <div className="empty">
                   <h3>No devices enrolled</h3>
                   <p>
-                    Discover the dedicated VM after it passes lab qualification.
+                    Discover the allowlisted VM. Unqualified enrollment requires
+                    controller qualification mode.
                   </p>
                 </div>
               )}
             </div>
-            {discovered.length > 0 && (
+            {discoveryLoaded && (
               <section className="panel">
                 <h2>Discovery results</h2>
+                <p className="muted">
+                  Qualification mode:{" "}
+                  {qualificationMode ? "enabled" : "disabled"}. Point-in-time
+                  discovery; discover again after bridge qualification.
+                  Qualification evidence must be collected and sealed on the
+                  host first.
+                </p>
+                {!discovered.length && (
+                  <p className="empty">
+                    No allowlisted profiles returned by bridge.
+                  </p>
+                )}
                 {discovered.map((p) => {
                   const enrolled = devices.find((d) => d.id === p.device_id);
                   const sync =
@@ -355,13 +564,18 @@ function App() {
                     <div className="discovery" key={p.device_id}>
                       <span>
                         {p.name} ·{" "}
-                        {p.qualified ? "Qualified" : "Qualification pending"}
+                        {p.qualified ? "Qualified" : "Qualification pending"} ·{" "}
+                        {presentVMs.includes(p.vm_id)
+                          ? "VM present"
+                          : "VM absent"}
                       </span>
                       <button
                         disabled={
                           busy ||
+                          user.role !== "administrator" ||
+                          !presentVMs.includes(p.vm_id) ||
                           (!p.qualified && !qualificationMode) ||
-                          (!!enrolled && !sync)
+                          (!!enrolled && (!sync || !!enrolled.incident_id))
                         }
                         onClick={() =>
                           act(async () => {
@@ -374,9 +588,11 @@ function App() {
                       >
                         {sync
                           ? "Synchronize qualification"
-                          : p.qualified
-                            ? "Register"
-                            : "Register for qualification"}
+                          : enrolled
+                            ? "Registered"
+                            : p.qualified
+                              ? "Register"
+                              : "Register for qualification"}
                       </button>
                     </div>
                   );
@@ -392,86 +608,355 @@ function App() {
                 <h2>Device health</h2>
                 <Badge state={currentDevice.state} />
               </div>
+              <p>
+                Qualification:{" "}
+                <strong>
+                  {currentDevice.profile.qualified
+                    ? "Qualified"
+                    : "Pending qualification"}
+                </strong>{" "}
+                · Last heartbeat {time(currentDevice.last_seen)}
+              </p>
+              <p>
+                Boot identity: <code>{currentDevice.boot_id ?? "Unknown"}</code>{" "}
+                · Sequence{" "}
+                {currentDevice.last_seen == null
+                  ? "Not received"
+                  : currentDevice.sequence}
+              </p>
+              {!currentDevice.profile.qualified && (
+                <p className="notice">
+                  Pending bridge qualification. Monitoring and read-only
+                  qualification only: recovery incidents cannot start while
+                  unqualified. After host evidence is sealed and bridge
+                  restarted, discover again to synchronize qualification before
+                  recovery testing. Active incidents block synchronization.
+                </p>
+              )}
+              {currentDevice.incident_id && (
+                <button
+                  onClick={() => {
+                    setSelected(null);
+                    openIncident(currentDevice.incident_id!);
+                  }}
+                >
+                  Inspect active incident
+                </button>
+              )}
               <Json value={currentDevice.health} />
               <details>
-                <summary>Qualified device profile</summary>
+                <summary>Device profile</summary>
                 <Json value={currentDevice.profile} />
               </details>
             </section>
             <section className="panel">
-              <h2>Recent heartbeats</h2>
-              {heartbeats.length ? (
-                <Json value={heartbeats.slice(0, 6)} />
+              <h2>Accepted signed heartbeats</h2>
+              <p className="muted">
+                Controller accepts endpoint-authenticated, replay-checked
+                telemetry. Raw signatures are not exposed by this API. Latest
+                100 records.
+              </p>
+              {heartbeatError && (
+                <p className="error" role="alert">
+                  Heartbeat fetch failed: {heartbeatError}. Previously loaded
+                  records may be stale.
+                </p>
+              )}
+              {heartbeats === null ? (
+                <p role="status">
+                  {heartbeatError
+                    ? "Heartbeat data unavailable."
+                    : "Loading heartbeats…"}
+                </p>
+              ) : heartbeats.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Received</th>
+                        <th>Sequence / boot</th>
+                        <th>Agent / uptime</th>
+                        <th>Health checks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {heartbeats.map((h) => (
+                        <tr key={h.id}>
+                          <td>{time(h.received_at)}</td>
+                          <td>
+                            {h.payload.sequence}
+                            <small>{h.payload.boot_id}</small>
+                          </td>
+                          <td>
+                            {h.payload.agent_version}
+                            <small>
+                              {Math.round(h.payload.uptime_seconds)} seconds
+                            </small>
+                          </td>
+                          <td>
+                            <details>
+                              <summary>Health payload</summary>
+                              <Json value={h.payload.health} />
+                            </details>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
-                <p className="muted">No telemetry received.</p>
+                <p className="empty">No telemetry received.</p>
               )}
             </section>
           </>
         )}
         {view === "Incidents" && (
-          <div className="incident-list">
-            {incidents.map((i) => (
-              <section className="panel" key={i.id}>
-                <div className="section-heading">
-                  <div>
-                    <p className="eyebrow">INCIDENT {short(i.id)}</p>
-                    <h2>
-                      {devices.find((d) => d.id === i.device_id)?.profile
-                        .name || short(i.device_id)}
-                    </h2>
-                  </div>
-                  <Badge state={i.outcome || i.stage} />
-                </div>
-                <div className="incident-meta">
-                  <span>Opened {time(i.opened_at)}</span>
-                  <span>
-                    Verification {i.verify_count}/6 healthy heartbeats
-                  </span>
-                </div>
-                {i.failure && <div className="error">{i.failure}</div>}
-                {i.plan && (
-                  <div className="plan-summary">
-                    <strong>{i.plan.tool}</strong>
-                    <p>{i.plan.explanation}</p>
-                    <span className="risk">
-                      HIGH RISK · Human approval required
-                    </span>
-                  </div>
+          <>
+            <div className="section-heading">
+              <h2>Recent incidents</h2>
+              <span className="muted">Latest 100 records</span>
+            </div>
+            <form
+              className="lookup"
+              onSubmit={(e) => {
+                e.preventDefault();
+                openIncident(
+                  String(new FormData(e.currentTarget).get("incident")),
+                );
+              }}
+            >
+              <label>
+                Incident UUID
+                <input
+                  name="incident"
+                  required
+                  pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+                  placeholder="00000000-0000-0000-0000-000000000000"
+                />
+              </label>
+              <button className="secondary">Open incident</button>
+            </form>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Incident / device</th>
+                    <th>Stage / outcome</th>
+                    <th>Opened</th>
+                    <th>Verification</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {incidents.map((i) => (
+                    <tr
+                      key={i.id}
+                      className={incidentId === i.id ? "selected" : ""}
+                    >
+                      <td>
+                        <button
+                          className="text-button"
+                          aria-pressed={incidentId === i.id}
+                          onClick={() => openIncident(i.id)}
+                        >
+                          {short(i.id)} ·{" "}
+                          {devices.find((d) => d.id === i.device_id)?.profile
+                            .name ?? i.device_id}
+                        </button>
+                      </td>
+                      <td>
+                        <Badge state={i.outcome || i.stage} />
+                      </td>
+                      <td>{time(i.opened_at)}</td>
+                      <td>{i.verify_count}/6</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!incidents.length && (
+                <p className="empty">
+                  {updatedAt
+                    ? "No incidents recorded. Real missed heartbeats trigger detection; no simulated outage control."
+                    : "Waiting for incident data."}
+                </p>
+              )}
+            </div>
+            {incidentId && (
+              <section className="panel">
+                <h2>Incident {incidentId}</h2>
+                {detailError && (
+                  <p className="error" role="alert">
+                    Incident fetch failed: {detailError}. Displayed evidence may
+                    be stale; decisions disabled.
+                  </p>
                 )}
-                <details>
-                  <summary>Diagnostic evidence</summary>
-                  <Json value={i.evidence} />
-                </details>
-                <details>
-                  <summary>Recovery plan</summary>
-                  <Json value={i.plan} />
-                </details>
-                <h3>Incident timeline</h3>
-                <div className="timeline">
-                  {events
-                    .filter((e) => e.incident_id === i.id)
-                    .map((e) => (
-                      <div key={e.id}>
-                        <time>{time(e.at)}</time>
-                        <div>
-                          <strong>{e.kind.replaceAll("_", " ")}</strong>
-                          <details>
-                            <summary>Evidence and execution details</summary>
-                            <Json value={e.payload} />
-                          </details>
-                        </div>
+                {!currentDetail ? (
+                  <p className="empty" role="status">
+                    {detailError
+                      ? "Incident detail unavailable."
+                      : "Loading full incident…"}
+                  </p>
+                ) : (
+                  <>
+                    <dl className="facts">
+                      <div>
+                        <dt>Stage</dt>
+                        <dd>
+                          <Badge state={currentDetail.incident.stage} />
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Evidence revision</dt>
+                        <dd>{currentDetail.incident.evidence_revision}</dd>
+                      </div>
+                      <div>
+                        <dt>Recovery session</dt>
+                        <dd>{currentDetail.incident.session_id}</dd>
+                      </div>
+                      <div>
+                        <dt>Outcome</dt>
+                        <dd>
+                          {currentDetail.incident.outcome ?? "Not closed"}
+                        </dd>
+                      </div>
+                    </dl>
+                    {currentDetail.incident.failure && (
+                      <p className="error" role="alert">
+                        {currentDetail.incident.failure}
+                      </p>
+                    )}
+                    <h3>Post-repair verification</h3>
+                    <p>
+                      {currentDetail.incident.verify_count}/6 consecutive
+                      healthy heartbeats · Closed{" "}
+                      {time(currentDetail.incident.closed_at)}
+                    </p>
+                    <progress
+                      aria-label="Healthy verification heartbeats"
+                      value={currentDetail.incident.verify_count}
+                      max={6}
+                    />
+                    <p className="muted">
+                      Automatic closure requires a fresh boot identity,
+                      challenge-bound health checks and six consecutive healthy
+                      heartbeats. No manual success control.
+                    </p>
+                    <dl className="facts">
+                      <div>
+                        <dt>Previous boot</dt>
+                        <dd>
+                          {currentDetail.incident.old_boot_id ?? "Unknown"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Verification challenge</dt>
+                        <dd>
+                          {currentDetail.incident.challenge ?? "Not issued"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Verification started</dt>
+                        <dd>{time(currentDetail.incident.verify_started)}</dd>
+                      </div>
+                    </dl>
+                    <h3>WinPE findings / hypervisor evidence</h3>
+                    <Json value={currentDetail.incident.evidence} />
+                    <h3>Proposed operation</h3>
+                    {currentDetail.incident.plan ? (
+                      <>
+                        <p>
+                          <strong>
+                            {currentDetail.incident.plan.tool.replaceAll(
+                              "_",
+                              " ",
+                            )}
+                          </strong>
+                        </p>
+                        <p>{currentDetail.incident.plan.explanation}</p>
+                        <details>
+                          <summary>Exact plan and parameters</summary>
+                          <Json value={currentDetail.incident.plan} />
+                        </details>
+                      </>
+                    ) : (
+                      <p className="muted">No plan proposed.</p>
+                    )}
+                    <p className="notice">
+                      The model proposes a repair from evidence. A human
+                      authorizes the exact operation; the model never authorizes
+                      execution or declares recovery success. Recovery boot
+                      requires its own human approval.
+                    </p>
+                    {currentDetail.approvals.map((a) => (
+                      <div className="approval-row" key={a.id}>
+                        <span>
+                          {a.plan.tool.replaceAll("_", " ")} ·{" "}
+                          <Badge
+                            state={
+                              a.decision ||
+                              (a.expires_at <= Date.now() / 1000
+                                ? "expired"
+                                : "awaiting_approval")
+                            }
+                          />
+                          {a.actor && ` · ${a.actor} at ${time(a.decided_at)}`}
+                        </span>
+                        {canApprove &&
+                          !a.decision &&
+                          a.expires_at > Date.now() / 1000 && (
+                            <button
+                              disabled={busy || !connected || !!detailError}
+                              onClick={() => openReview(a)}
+                            >
+                              Review exact operation
+                            </button>
+                          )}
                       </div>
                     ))}
-                </div>
+                    {currentDetail.incident.stage === "escalated" &&
+                      canApprove && (
+                        <div className="reconcile">
+                          <p>
+                            After manual repair, Windows must be running and the
+                            WinPE session closed. Reconciliation requests fresh
+                            verification; it does not declare success.
+                          </p>
+                          <button
+                            className="secondary"
+                            disabled={busy || !connected || !!detailError}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "Request fresh verification after manual reconciliation? Windows must be running and the WinPE session must be closed. This cannot declare recovery success.",
+                                )
+                              )
+                                act(async () => {
+                                  await api(
+                                    `/api/incidents/${currentDetail.incident.id}/reconcile`,
+                                    { method: "POST" },
+                                  );
+                                });
+                            }}
+                          >
+                            Request verification after manual reconciliation
+                          </button>
+                        </div>
+                      )}
+                    <h3>Collected tool logs</h3>
+                    <ArtifactLinks detail={currentDetail} />
+                    <h3>Full persisted incident timeline</h3>
+                    <Timeline events={currentDetail.events} />
+                  </>
+                )}
               </section>
-            ))}
-            {!incidents.length && (
-              <div className="empty">No incidents recorded.</div>
             )}
-          </div>
+          </>
         )}
         {view === "Approvals" && (
           <>
+            <p className="notice">
+              Humans approve recovery boot and repair separately. The model
+              proposes; it never authorizes execution.
+            </p>
             {approvals.map((a) => (
               <section className="panel" key={a.id}>
                 <div className="section-heading">
@@ -500,9 +985,9 @@ function App() {
                   canApprove && (
                     <button
                       disabled={busy || !connected}
-                      onClick={() => setReview(a)}
+                      onClick={() => openReview(a)}
                     >
-                      Review decision →
+                      Review decision
                     </button>
                   )}
               </section>
@@ -516,100 +1001,142 @@ function App() {
           <section className="panel">
             <h2>Persisted events</h2>
             <p className="muted">
-              Sequence numbers preserve ordering across reconnects.
+              Cursor replay fetches up to 500 records per poll; showing the
+              latest 1,000 loaded events. Full incident timelines are available
+              under Incidents.
             </p>
-            <div className="timeline">
-              {events
-                .slice()
-                .reverse()
-                .map((e) => (
-                  <div key={e.id}>
-                    <time>
-                      #{e.id}
-                      <br />
-                      {time(e.at)}
-                    </time>
-                    <div>
-                      <strong>{e.kind.replaceAll("_", " ")}</strong>
-                      <details>
-                        <summary>Event record</summary>
-                        <Json value={e.payload} />
-                      </details>
-                    </div>
-                  </div>
-                ))}
-            </div>
-            {!events.length && <p>No events received.</p>}
+            <Timeline events={events.slice().reverse()} />
           </section>
         )}
         <footer>
           Recovery closes only after fresh Windows telemetry and health
-          verification pass.
+          verification pass. Host qualification, fault injection and lab reset
+          remain host-run procedures.
         </footer>
       </main>
       {review && (
-        <div className="modal-backdrop">
-          <section
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="review-title"
-          >
-            <p className="eyebrow">HIGH-RISK OPERATION</p>
-            <h2 id="review-title">
-              Review {review.plan.tool.replaceAll("_", " ")}
-            </h2>
-            <p>{review.plan.explanation}</p>
-            <details open>
-              <summary>Collected evidence for this incident</summary>
-              <Json
-                value={
-                  incidents.find((i) => i.id === review.incident_id)
-                    ?.evidence ?? null
-                }
-              />
-            </details>
-            <Json value={review.plan} />
-            <p className="muted">
-              Approval authorizes this exact operation and its documented return
-              to Windows. Snapshot restoration discards changes made since the
-              baseline.
+        <dialog
+          ref={dialog}
+          aria-labelledby="review-title"
+          onCancel={(e) => {
+            if (busy) e.preventDefault();
+            else setReview(null);
+          }}
+          onClose={() => setReview(null)}
+        >
+          <h2 id="review-title">
+            Human decision: {review.plan.tool.replaceAll("_", " ")}
+          </h2>
+          <p>{review.plan.explanation}</p>
+          <p className="notice">
+            This authorizes the exact operation and its documented return to
+            Windows. Snapshot restoration discards changes since the baseline.
+            The model cannot authorize this action.
+          </p>
+          <p>
+            Incident {review.incident_id} · Expires {time(review.expires_at)}
+          </p>
+          {detailError && (
+            <p className="error" role="alert">
+              Evidence fetch failed: {detailError}
             </p>
-            <div className="modal-actions">
-              <button className="secondary" onClick={() => setReview(null)}>
-                Cancel
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {!currentDetail ? (
+            <p role="status">
+              {detailError
+                ? "Evidence unavailable. Close review and retry."
+                : "Loading full incident evidence…"}
+            </p>
+          ) : (
+            <>
+              <h3>Current incident evidence</h3>
+              <Json value={currentDetail.incident.evidence} />
+              <h3>Diagnosis and execution details</h3>
+              <Timeline
+                events={currentDetail.events.filter((e) =>
+                  [
+                    "diagnosis",
+                    "operation_result",
+                    "offline_diagnostics",
+                  ].includes(e.kind),
+                )}
+              />
+              <ArtifactLinks detail={currentDetail} />
+            </>
+          )}
+          <h3>Exact plan</h3>
+          <Json value={review.plan} />
+          <p className="muted">
+            Plan digest: <code>{review.digest}</code>
+          </p>
+          {!reviewReady && (
+            <p className="notice" role="status">
+              Decision blocked until current evidence is loaded and the plan,
+              session, revision and unexpired request match. Close and reopen if
+              the request changed.
+            </p>
+          )}
+          <label className="acknowledge">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              disabled={busy || !reviewReady}
+              onChange={(e) => setAcknowledged(e.target.checked)}
+            />
+            I reviewed the evidence, exact parameters and data-loss risk.
+          </label>
+          <div className="modal-actions">
+            <button
+              autoFocus
+              className="secondary"
+              disabled={busy}
+              onClick={() => setReview(null)}
+            >
+              Cancel
+            </button>
+            {[false, true].map((approve) => (
+              <button
+                key={String(approve)}
+                className={approve ? "" : "danger"}
+                disabled={busy || !reviewReady || (approve && !acknowledged)}
+                onClick={() =>
+                  act(async () => {
+                    if (
+                      !canDecide(
+                        user.role,
+                        review,
+                        currentDetail,
+                        Date.now() / 1000,
+                        connected &&
+                          !detailError &&
+                          Date.now() - detailAt < 10000,
+                      )
+                    )
+                      throw new Error(
+                        "Review expired or changed. Reload the exact operation before deciding.",
+                      );
+                    const value: components["schemas"]["Decision"] = {
+                      approve,
+                      digest: review.digest,
+                    };
+                    await api(`/api/approvals/${review.id}/decision`, {
+                      method: "POST",
+                      body: JSON.stringify(value),
+                    });
+                    setReview(null);
+                  })
+                }
+              >
+                {approve ? "Approve exact operation" : "Deny operation"}
               </button>
-              {[false, true].map((approve) => (
-                <button
-                  key={String(approve)}
-                  className={approve ? "" : "danger"}
-                  disabled={
-                    busy ||
-                    !connected ||
-                    (approve &&
-                      !incidents.some(
-                        (i) => i.id === review.incident_id && i.evidence,
-                      ))
-                  }
-                  onClick={() =>
-                    act(async () => {
-                      await api(`/api/approvals/${review.id}/decision`, {
-                        method: "POST",
-                        body: JSON.stringify({
-                          approve,
-                          digest: review.digest,
-                        }),
-                      });
-                      setReview(null);
-                    })
-                  }
-                >
-                  {approve ? "Approve operation" : "Deny"}
-                </button>
-              ))}
-            </div>
-          </section>
-        </div>
+            ))}
+          </div>
+        </dialog>
       )}
     </div>
   );
