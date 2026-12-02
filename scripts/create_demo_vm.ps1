@@ -1,7 +1,8 @@
 param([Parameter(Mandatory)][string]$WindowsIso,
       [string]$BaseDirectory="$env:USERPROFILE\VirtualBox VMs",
-      [string]$ReceiptPath=(Join-Path $PSScriptRoot '..\var\demo-vm.json'),
+      [string]$ReceiptPath='',
       [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedIsoSha256)
+if (-not $ReceiptPath) { $ReceiptPath=Join-Path $PSScriptRoot '..\var\demo-vm.json' }
 $ErrorActionPreference='Stop'
 $vboxDir=if ($env:VBOX_MSI_INSTALL_PATH) { $env:VBOX_MSI_INSTALL_PATH } else { Join-Path $env:ProgramFiles 'Oracle\VirtualBox' }
 $vbox=Join-Path $vboxDir 'VBoxManage.exe'
