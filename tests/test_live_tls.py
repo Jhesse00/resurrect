@@ -5,13 +5,13 @@ import socket
 import ssl
 import threading
 import time
-from pathlib import Path
 
 import httpx
 import pytest
 import uvicorn
 
 from bridge.config import BridgeSettings
+from bridge.hypervisor.virtualbox import default_executable
 from bridge.main import create_app as bridge_app
 from scripts.configure_lab import pki
 from shared.client import SignedClient
@@ -27,7 +27,7 @@ def listener():
 
 @pytest.mark.integration
 def test_real_mtls_hmac_network_and_virtualbox_allowlist(tmp_path):
-    executable = Path("C:/Program Files/Oracle/VirtualBox/VBoxManage.exe")
+    executable = default_executable()
     if not executable.exists():
         pytest.skip("Real VirtualBox read-only integration requires the Windows host")
     certificates = tmp_path / "pki"

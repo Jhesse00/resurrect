@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from bridge.hypervisor.virtualbox import VirtualBox
+from bridge.hypervisor.virtualbox import VirtualBox, default_executable
 
 
 @pytest.mark.integration
 def test_existing_dedicated_vm_and_receipt_are_never_overwritten():
-    executable = Path("C:/Program Files/Oracle/VirtualBox/VBoxManage.exe")
+    executable = default_executable()
     shell = shutil.which("pwsh")
     receipt = Path("var/demo-vm.json")
     image = Path("var/media/Windows11_Client_x64_en-us_26300_9457.iso")

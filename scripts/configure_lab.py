@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from bridge.hypervisor.virtualbox import default_executable
 from controller.api.session import password_hash
 from shared.security import grant_public_key
 
@@ -164,7 +165,7 @@ def main():
         root / "bridge.json",
         {
             "data_dir": str(root / "bridge-state"),
-            "vboxmanage": "C:/Program Files/Oracle/VirtualBox/VBoxManage.exe",
+            "vboxmanage": default_executable().as_posix(),
             "grant_public_key": grant_public_key(grant_secret),
             "networks": networks,
             "qualification_mode": True,

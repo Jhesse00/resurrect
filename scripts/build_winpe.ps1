@@ -27,7 +27,7 @@ if ($ServicedBaseWim) {
     }
 }
 $repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$adk='C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit'
+$adk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Assessment and Deployment Kit'
 $pe=Join-Path $adk 'Windows Preinstallation Environment'
 $tools=Join-Path $adk 'Deployment Tools'
 $copyPe=Join-Path $pe 'copype.cmd'

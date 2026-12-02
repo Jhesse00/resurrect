@@ -1,8 +1,17 @@
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
 from uuid import UUID
+
+
+def default_executable() -> Path:
+    # VirtualBox's MSI sets VBOX_MSI_INSTALL_PATH; it follows a relocated Program Files.
+    root = os.environ.get("VBOX_MSI_INSTALL_PATH") or Path(
+        os.environ.get("ProgramFiles", "C:/Program Files"), "Oracle", "VirtualBox"
+    )
+    return Path(root, "VBoxManage.exe")
 
 
 def hash_file(path: Path) -> str:

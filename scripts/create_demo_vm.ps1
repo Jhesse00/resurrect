@@ -3,7 +3,8 @@ param([Parameter(Mandatory)][string]$WindowsIso,
       [string]$ReceiptPath=(Join-Path $PSScriptRoot '..\var\demo-vm.json'),
       [ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExpectedIsoSha256)
 $ErrorActionPreference='Stop'
-$vbox='C:\Program Files\Oracle\VirtualBox\VBoxManage.exe'
+$vboxDir=if ($env:VBOX_MSI_INSTALL_PATH) { $env:VBOX_MSI_INSTALL_PATH } else { Join-Path $env:ProgramFiles 'Oracle\VirtualBox' }
+$vbox=Join-Path $vboxDir 'VBoxManage.exe'
 $iso=(Resolve-Path -LiteralPath $WindowsIso).Path
 $name='Resurrect-Demo-W11'
 function VBox([string[]]$Arguments) {

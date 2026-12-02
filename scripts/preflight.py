@@ -1,14 +1,20 @@
 import json
+import os
 import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from bridge.hypervisor.virtualbox import default_executable
+
 
 def main():
-    vbox = Path("C:/Program Files/Oracle/VirtualBox/VBoxManage.exe")
-    adk = Path("C:/Program Files (x86)/Windows Kits/10/Assessment and Deployment Kit")
+    vbox = default_executable()
+    adk = Path(
+        os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)"),
+        "Windows Kits/10/Assessment and Deployment Kit",
+    )
     result = {
         "python": platform.python_version(),
         "python_312": sys.version_info[:2] == (3, 12),
