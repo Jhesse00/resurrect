@@ -84,51 +84,24 @@ Verified:
 
 Current screenshots live only in browser scratch workspace: `desktop-queue-final.png`, `mobile-devices-final.png`, `mobile-review-final.png`. Live authentication, artifact bytes, signed telemetry and actual recovery remain unverified without mTLS/lab access. Previous pass's broader endpoint fixture validation remains historical, not presented as rerun here.
 
-## No Slop UI review checklist
+## Current shadcn restyle review checklist
 
-Source: upstream `SKILL.md`, `examples/review-checklist.md`, banned patterns and colour guidance, fetched from `LeoStehlik/no-slop-ui` master. Guidance read only; no upstream scripts or dependencies installed.
+This section supersedes the historical visual verdict, asset names and browser pass above. Backend endpoint audit and qualification ordering remain unchanged.
 
-### Product Fit
+- PASS — `src/main.tsx` and `src/style.css` now use light-default zinc/neutral tokens, OS-selected dark theme, 12px card surfaces, hairline borders, shallow shadows, muted sidebar pills, hand-written inline SVGs, grouped navigation, account block, sticky breadcrumb/search/live header, semantic badge pills and chevron sorts. Devices/Incidents have four equal real-data count tiles; no invented metrics.
+- PASS — Devices, incidents, approval queue and events use separate sibling cards, never nested cards or hero panels. Queue has segmented Pending/Decided/Expired counts, device metadata and outlined Review affordance. Events use connected timeline markers, type pills, monospace IDs, relative/absolute times and collapsible payloads.
+- PASS — Reserved error row is 28px (26px mobile), `visibility: hidden` when empty. Fixture sync error leaves queue tabs at y=280.96875 before/after. Single review-body scroller; background scroll locked while dialog/drawer open. Desktop review height/action top 880/862px; mobile 793.359375/698.671875px unchanged across delayed evidence. Cancel focus, j/k (indices 1/0), Enter review, Tab wrap, Escape and trigger focus return verified. Current evidence enables Deny; Approve remains disabled until acknowledgement. No fixture mutation sent.
+- PASS — Both themes checked at 1440×1000 and 390×844, Devices/Approvals/review/Events. Sixteen final PNGs plus two reference PNGs in `C:/Users/johan/AppData/Local/hermes/cache/scratch/dash-fixture/`; `screenshots.json` lists all final PNGs. Browser-only injected `fixture.js` lives there, not repository or bundle. Synthetic API data: two devices, one incident, two pending approvals, six events. Every screen visibly labelled `BROWSER-ONLY FIXTURE · NO LIVE CONTROLLER`.
+- PASS — Page scroll width never exceeds viewport; mobile normal page/client width 375px (15px browser scrollbar), modal width 390px. Review body client/scroll widths both 303px. Wide tables intentionally scroll inside card; mobile hint identifies this. Native drawer navigation and 72px desktop icon rail checked.
+- PASS — Token text contrast against corresponding surfaces: light foreground 17.72, muted 5.68, success 6.81, warning 6.61, error 5.91; dark 18.07, 7.36, 11.21, 10.76, 8.63. Focus-visible ring retained. No animation; hover states instantaneous. Reduced-motion override retained.
+- PASS — `node check.mjs`: both exact-plan safety and queue helper suites PASS. `npm run build`: success (30 modules). `npx tsc --noEmit`: exit 0. `git diff --check`: exit 0. `src/review.ts`, `src/queue.ts`, generated `src/api.d.ts`, package manifest and lockfile unchanged.
+- Build assets: `dist/assets/index-BbWe_K4_.css` (18.89 kB), `dist/assets/index-LDEyneWk.js` (257.53 kB), `dist/index.html` (0.46 kB). Dist remains Git-ignored.
 
-- PASS — First screen is functional sign-in, followed by actual device table; no marketing hero.
-- PASS — Workflow supports scan, inspect, compare evidence, decide, and verify.
-- PASS — No invented metrics, charts, badges or activity; only API values and factual workflow rules.
-- PASS — Real-data shape, empty states and long labels tested; unknown remains unknown.
+### Reference fidelity and deliberate omissions
 
-### Layout
+Both requested `.md` URLs fetched; current public responses provide descriptions/install metadata, **not component source**. No API key requested or package installed. Live preview iframe DOM/classes and PNGs inspected instead.
 
-- PASS — Dense tables and section dividers, not oversized decorative cards.
-- PASS — Fixed 240px sidebar, 80px collapsed rail and native mobile drawer; no floating decorative shell.
-- PASS — Framed UI limited to native modal; other sections use separators.
-- PASS — No nested cards.
-- PASS — Explicit 1100px/900px constraints, bounded table scrolling and wrapping long IDs; 1440px/390px widths verified without page overflow.
-
-### Components
-
-- PASS — Text actions, restrained 6px control radius; no decorative icon need or pill styling.
-- PASS — Standard tables, labeled forms, navigation and native dialog patterns.
-- PASS — Visible input labels, ordinary borders and explicit focus outlines.
-- PASS — Fixed status/error slots; bounded tables, queue, heartbeat and incident evidence regions; fixed-height modal with scrollable body and reserved decision status. Delayed evidence and error-insertion geometry measured unchanged. Full evidence remains scrollable; no safety content hidden.
-
-### Visual Style
-
-- PASS — No glass, gradients, gradient text, glow or background blobs.
-- PASS — Controls 6px, native dialog 8px, status/alerts 4px; section cards removed.
-- PASS — System typography, 24px page title, 18px sections, 14px body; no hero type.
-- PASS — Neutral gray-green surfaces, green actions, amber warnings and red errors; not blue/purple monochrome.
-- PASS — No shadows or floating-panel effects.
-
-### Motion
-
-- PASS — Hover changes background/text color only.
-- PASS — No transform, bounce, spring, scale, slide or parallax.
-- PASS — Loading/error states preserve region dimensions; previous data remains visible during polling. Explicit navigation/discovery expands by user action, not an asynchronous surprise.
-
-### Copy
-
-- PASS — Functional headings and labels.
-- PASS — No eyebrow/headline pattern.
-- PASS — No vague SaaS filler.
-- PASS — Action-specific button text; mobile dialog actions wrap within viewport.
-
-**Visual verdict: PASS. All checklist items pass; no remaining checklist misses. Hard visual bans absent. Live demo acceptance still BLOCKED by mTLS/lab access and qualification ordering. This is fixture-backed frontend validation, not a claim of live recovery acceptance.**
+- Dashboard Shell: adopted 244px sidebar, icon rail/drawer, brand/account blocks, grouped icon navigation, breadcrumb/search bar, equal count tiles, subtle bordered surfaces and sortable table rhythm. Used requested shadcn zinc instead of preview's cream/orange theme; no italic display heading.
+- Approval Queue: adopted quiet divided request rows, two-level metadata, subtle badge/count pills, small outlined actions and j/k navigation. Segmented tabs follow requested target rather than preview's underline. Review remains sole entry to exact-plan authorization.
+- Deliberately omitted chart/sparkline/trend/revenue decoration, theme switch, fonts/dependencies, bulk selection, swipe, undo, direct approve/reject shortcuts and rejection reason (API has none). No fake data in production.
+- Remaining visual differences: recovery evidence/risk makes queue rows/dialog denser than generic expense preview; wide device table scrolls at 390px. Fixture label may overlay bottom content in screenshots only. No critical overlap in production UI. Live mTLS authentication, artifact bytes, telemetry signatures and recovery acceptance **not verified**; no deployment, commit, push or host/VM changes.
